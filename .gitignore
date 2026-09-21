@@ -1,1 +1,32 @@
-venv
+# Python and tooling
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+.uv-cache/
+
+# Credentials and local runtime data
+.env
+.env.*
+!.env.example
+.langgraph_api/
+
+# Editors / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+.env
+
+
+credentials.json
+token.json
