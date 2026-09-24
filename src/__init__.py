@@ -1,0 +1,1 @@
+"""Inventory forecasting agent package."""
