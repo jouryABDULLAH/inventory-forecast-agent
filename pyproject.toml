@@ -1,0 +1,48 @@
+[project]
+name = "inventory-forecast-agent"
+version = "0.1.0"
+description = "A LangGraph agent for inventory forecasting."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115,<1",
+    "uvicorn>=0.34,<1",
+    "markdown-it-py>=3,<5",
+    "langchain-groq>=1.0,<2",
+    "pandas>=2.2,<4",
+    "google-api-python-client>=2.0,<3",
+    "google-auth>=2.0,<3",
+    "google-auth-oauthlib>=1.0,<2",
+    "arize-phoenix-otel>=0.14,<1",
+    "openinference-instrumentation-langchain>=0.1,<1",
+    "python-dotenv>=1.0,<2",
+    "langchain>=1.0,<2",
+    "langgraph>=1.0,<2",
+    "langchain-core>=1.0,<2",
+    "langchain-openai>=1.0,<2",
+    "pydantic>=2.10,<3",
+    "pydantic-settings>=2.7,<3",
+]
+
+[project.optional-dependencies]
+studio = ["langgraph-cli[inmem]>=0.4,<1"]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3,<10",
+    "pytest-asyncio>=1.0,<2",
+    "ruff>=0.11,<1",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
