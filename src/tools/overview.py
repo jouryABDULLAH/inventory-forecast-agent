@@ -5,18 +5,20 @@ import json
 from langchain_core.tools import ToolException, tool
 
 from src.domain.overview import summarize_inventory, summarize_transactions
-from src.service.data import load_inventory, load_transactions
+from src.service.data import load_transactions
+from src.service.db import get_inventory_state as load_inventory
 
 
 @tool()
 def get_data_overview() -> str:
     """Provides dataset metadata: available dates, branches, products/SKUs, fields, counts.
-    
+
     Describes transactions and inventory without returning individual rows.
 
-    Use to explore the data and to answer questions about what data is available. Returns UTC date bounds, branches,
+    Use to explore the data and to answer questions about what data is available. 
+    Returns UTC date bounds, branches,
     distinct SKU and transaction counts, inventory record count, and original
-    spreadsheet headers in separate transactions and inventory sections.
+    spreadsheet headers for transactions and runtime database fields for inventory.
     Transaction date bounds do not guarantee sales on every day.
     Returns a JSON-encoded object.
     """

@@ -21,6 +21,11 @@
   .tabs {display: flex; gap: 8px; padding: 16px 5vw 0;}
   .tab {border: 0; border-bottom: 2px solid transparent; padding: 8px 16px; background: transparent; color: var(--ice);}
   .tab[aria-selected="true"] {border-color: var(--ice); font-weight: 600;}
+  #dashboard-panel, #inventory-panel {max-width: 1100px; margin: auto; padding: 24px;}
+  .metrics {display: flex; flex-wrap: wrap; gap: 24px;}
+  .dashboard-table {overflow-x: auto; margin-bottom: 24px;}
+  .dashboard-table table {width: 100%; border-collapse: collapse;}
+  .dashboard-table th, .dashboard-table td {text-align: left; padding: 8px; border-bottom: 1px solid #27404b33; white-space: nowrap;}
   #orders-panel {min-height: 50vh;}
   .message-heading {display: flex; align-items: center; justify-content: space-between; gap: 20px; margin-bottom: 8px;}
   .message-heading small {margin: 0;}
@@ -76,6 +81,8 @@
 </header>
 <nav class="tabs" role="tablist" aria-label="Workspace">
   <button class="tab" id="chat-tab" role="tab" aria-selected="true" aria-controls="chat-panel">Chat</button>
+  <button class="tab" id="dashboard-tab" role="tab" aria-selected="false" aria-controls="dashboard-panel" tabindex="-1">Dashboard</button>
+  <button class="tab" id="inventory-tab" role="tab" aria-selected="false" aria-controls="inventory-panel" tabindex="-1">Inventory</button>
   <button class="tab" id="orders-tab" role="tab" aria-selected="false" aria-controls="orders-panel" tabindex="-1">Orders</button>
 </nav>
 <div id="chat-panel" role="tabpanel" aria-labelledby="chat-tab">
@@ -95,28 +102,81 @@
   <div id="status" role="status">Enter to send · Shift + Enter for a new line</div>
 </div>
 </div>
+<section id="dashboard-panel" role="tabpanel" aria-labelledby="dashboard-tab" hidden>
+  <h2>Dashboard</h2>
+  <p id="dashboard-status" role="status"></p>
+  <div class="metrics" id="dashboard-metrics"></div>
+  <h3>Recent transfers</h3><div class="dashboard-table" id="transfers-table"></div>
+  <h3>Recent orders</h3><div class="dashboard-table" id="orders-table"></div>
+</section>
+<section id="inventory-panel" role="tabpanel" aria-labelledby="inventory-tab" hidden>
+  <h2>Inventory</h2>
+  <p id="inventory-status" role="status"></p>
+  <div class="dashboard-table" id="inventory-table"></div>
+</section>
 <section id="orders-panel" role="tabpanel" aria-labelledby="orders-tab" hidden></section>
 <div id="copy-status" role="status" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);"></div>
 <script>
 const $ = id => document.getElementById(id);
 let session = null, busy = false;
+const tabs = ['chat', 'dashboard', 'inventory', 'orders'];
 function selectTab(name) {
-  for (const tab of ['chat', 'orders']) {
+  for (const tab of tabs) {
     const selected = tab === name;
     $(tab + '-tab').setAttribute('aria-selected', String(selected));
     $(tab + '-tab').tabIndex = selected ? 0 : -1;
     $(tab + '-panel').hidden = !selected;
   }
   $('reset').hidden = name !== 'chat';
+  if (name === 'dashboard') loadDashboard();
+  if (name === 'inventory') loadInventory();
 }
-for (const name of ['chat', 'orders']) {
+for (const name of tabs) {
   $(name + '-tab').onclick = () => selectTab(name);
   $(name + '-tab').onkeydown = event => {
     if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
     event.preventDefault();
-    const next = event.key === 'Home' ? 'chat' : event.key === 'End' ? 'orders' : name === 'chat' ? 'orders' : 'chat';
+    const next = event.key === 'Home' ? 'chat' : event.key === 'End' ? 'orders' : tabs[(tabs.indexOf(name) + (event.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
     selectTab(next); $(next + '-tab').focus();
   };
+}
+function dashboardTable(id, rows, columns, placeholder) {
+  const container = $(id); container.replaceChildren();
+  if (!rows.length) {
+    const note = document.createElement('p');
+    note.textContent = placeholder ? 'Example row - not saved.' : 'No inventory records.';
+    container.append(note); rows = placeholder ? [placeholder] : [];
+  }
+  const table = document.createElement('table'), head = table.createTHead().insertRow();
+  for (const column of columns) {const cell = document.createElement('th'); cell.textContent = column.replaceAll('_', ' '); head.append(cell);}
+  const body = table.createTBody();
+  for (const row of rows) {const tr = body.insertRow(); for (const column of columns) tr.insertCell().textContent = row[column] ?? '?';}
+  container.append(table);
+}
+async function loadDashboard() {
+  $('dashboard-status').textContent = 'Loading demo state...';
+  try {
+    const response = await fetch('/api/dashboard');
+    if (!response.ok) throw new Error('Could not load dashboard. Please reopen this tab to retry.');
+    const data = await response.json();
+    $('dashboard-metrics').replaceChildren();
+    for (const [label, key] of [['Total branches', 'total_branches'], ['Total inventory records', 'total_inventory_records'], ['Total orders', 'total_orders'], ['Transfers count', 'transfers_count']]) {
+      const item = document.createElement('div'); item.textContent = `${label}: ${data[key]}`; $('dashboard-metrics').append(item);
+    }
+    dashboardTable('transfers-table', data.transfers, ['id', 'sku', 'from_branch', 'to_branch', 'quantity', 'status'], {id: 'Example', sku: 'SKU-1001', from_branch: 'Qassim', to_branch: 'Riyadh', quantity: 20, status: 'Demo only'});
+    dashboardTable('orders-table', data.orders, ['id', 'branch', 'sku', 'quantity', 'status'], {id: 'Example', branch: 'Riyadh', sku: 'SKU-1001', quantity: 40, status: 'Demo only'});
+    $('dashboard-status').textContent = 'Local demo inventory. Example rows are for layout preview only.';
+  } catch (error) {$('dashboard-status').textContent = error.message;}
+}
+async function loadInventory() {
+  $('inventory-status').textContent = 'Loading inventory...';
+  try {
+    const response = await fetch('/api/dashboard');
+    if (!response.ok) throw new Error('Could not load inventory. Please reopen this tab to retry.');
+    const data = await response.json();
+    dashboardTable('inventory-table', data.inventory, ['branch', 'sku', 'current_stock', 'reserved_qty', 'incoming_qty']);
+    $('inventory-status').textContent = 'Local demo inventory';
+  } catch (error) {$('inventory-status').textContent = error.message;}
 }
 function message(role, text, html = null) {
   const item = document.createElement('article');

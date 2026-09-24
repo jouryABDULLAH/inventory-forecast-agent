@@ -15,6 +15,9 @@ from markdown_it import MarkdownIt
 from pydantic import BaseModel, Field, model_validator
 from starlette.concurrency import run_in_threadpool
 
+from src.service import db
+from src.service.data import load_inventory
+
 logger = logging.getLogger("uvicorn.error")
 SESSIONS = OrderedDict()
 LOCK, INIT_LOCK = Lock(), Lock()
@@ -38,6 +41,11 @@ async def lifespan(app):
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
     )
+    await run_in_threadpool(db.init_db)
+    if (await run_in_threadpool(db.get_inventory_state)).empty:
+        inventory = await run_in_threadpool(load_inventory)
+        await run_in_threadpool(db.seed_inventory_if_empty, inventory)
+    logger.info("Demo database initialized; existing inventory preserved")
     yield
     if TRACER_PROVIDER is not None:
         await run_in_threadpool(TRACER_PROVIDER.force_flush)
@@ -64,6 +72,20 @@ def index():
     return FileResponse(
         Path(__file__).with_name("index.html"), headers={"Cache-Control": "no-store"}
     )
+
+
+@app.get("/api/dashboard")
+def dashboard():
+    inventory, transfers, orders = db.get_inventory_state(), db.get_transfers(), db.get_orders()
+    return {
+        "total_branches": int(inventory["branch"].nunique()),
+        "total_inventory_records": len(inventory),
+        "total_orders": len(orders),
+        "transfers_count": len(transfers),
+        "inventory": inventory.to_dict(orient="records"),
+        "transfers": transfers[:10],
+        "orders": orders[:10],
+    }
 
 
 @app.post("/api/chat")

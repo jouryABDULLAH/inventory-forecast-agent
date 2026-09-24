@@ -11,7 +11,19 @@ from ui import app as ui
 
 
 @pytest.fixture
-def client(monkeypatch):
+def client(monkeypatch, tmp_path):
+    import pandas as pd
+
+    monkeypatch.setattr(ui.db, "DB_PATH", tmp_path / "demo.sqlite3")
+    monkeypatch.setattr(
+        ui,
+        "load_inventory",
+        lambda: pd.DataFrame(
+            [["Riyadh", "X", 100.0, 20.0, 40.0]],
+            columns=["branch", "sku", "current_stock", "reserved_qty", "incoming_qty"],
+        ),
+    )
+
     class Agent:
         def invoke(self, state):
             return {"messages": [*state["messages"], SimpleNamespace(text="**Ready**\n\n- Stock")]}
@@ -39,6 +51,26 @@ def test_chat_history_markdown_and_reset(client):
         client.post("/api/chat", json={"reset": True, "session_id": session_id}).status_code == 200
     )
     assert session_id not in ui.SESSIONS
+
+
+def test_dashboard_reads_seeded_state_without_fake_records(client):
+    data = client.get("/api/dashboard").json()
+    assert data["total_branches"] == data["total_inventory_records"] == 1
+    assert data["total_orders"] == data["transfers_count"] == 0
+    assert data["orders"] == data["transfers"] == []
+    assert data["inventory"][0]["current_stock"] == 100
+    page = client.get("/").text
+    assert 'id="dashboard-tab"' in page
+    assert "Example row - not saved." in page
+
+
+def test_restart_preserves_inventory_without_reading_sheet(client, monkeypatch):
+    def no_sheet():
+        raise AssertionError("Seeded startup must not read inventory Sheets")
+
+    monkeypatch.setattr(ui, "load_inventory", no_sheet)
+    with TestClient(ui.app) as restarted:
+        assert restarted.get("/api/dashboard").json()["inventory"][0]["current_stock"] == 100
 
 
 @pytest.mark.parametrize("prompt", ["", "  ", "x" * 4001, None])

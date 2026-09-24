@@ -7,7 +7,8 @@ from langchain_core.tools import ToolException, tool
 from pydantic import Field
 
 from src.domain import stock_balance
-from src.service.data import load_inventory, load_transactions
+from src.service.data import load_transactions
+from src.service.db import get_inventory_state as load_inventory
 
 
 @tool()

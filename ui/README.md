@@ -17,3 +17,10 @@ Suggested prompts submit directly. Enter sends; Shift+Enter adds a line. State i
 Phoenix starts before agent imports on the first request. Traces now export in background batches and flush at server shutdown. Timing logs separate agent setup from graph execution; the first request includes imports and model construction. Model/network latency and tool loops can still dominate. No live latency benchmark has been performed.
 
 The colors are #27404b and white (#ffffff). Existing business-tool behavior is unchanged.
+# Local demo state
+
+On first initialization, startup reads the inventory sheet and seeds `demo.sqlite3` in the project root
+only when its inventory table is empty. Existing local inventory is preserved.
+The Dashboard displays SQLite inventory and counts; example transfer/order rows
+are browser-only placeholders and are never saved. Google Sheets remains read-only.
+Agent inventory tools read SQLite inventory; transaction reads remain on Google Sheets.

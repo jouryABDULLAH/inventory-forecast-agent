@@ -7,7 +7,8 @@ from langchain_core.tools import ToolException, tool
 from pydantic import Field
 
 from src.domain import purchasing, stock_balance
-from src.service.data import load_inventory, load_transactions
+from src.service.data import load_transactions
+from src.service.db import get_inventory_state as load_inventory
 
 
 @tool()
@@ -33,7 +34,8 @@ def propose_purchase_request(
     Historical dates are inclusive UTC YYYY-MM-DD; omitted bounds use full history.
     target_branch_id restricts recipients, never donors. 
     
-    Omitted filters include all branches/SKUs. Incoming stock is assumed to arrive within the horizon.
+    Omitted filters include all branches/SKUs.
+    Incoming stock is assumed to arrive within the horizon.
     Safety stock is zero; no historical sales means zero estimated demand.
 
     Returns JSON: matched_pairs counts all evaluated inventory pairs; recipient_pairs

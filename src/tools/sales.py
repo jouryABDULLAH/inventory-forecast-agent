@@ -8,7 +8,8 @@ from pydantic import Field
 
 from src.domain import inventory, sales
 from src.domain.products import product_names_by_sku
-from src.service.data import load_inventory, load_transactions
+from src.service.data import load_transactions
+from src.service.db import get_inventory_state as load_inventory
 
 
 @tool()

@@ -20,6 +20,7 @@ def transactions():
             "datetime": pd.to_datetime(["2026-09-03", "2026-09-01", "2026-09-02"], utc=True),
             "branch": ["Riyadh", "Riyadh", "Dammam"],
             "sku": ["01", "02", "01"],
+            "product_name": ["Product A", "Product B", "Product A"],
             "notes": ["private row content"] * 3,
         }
     )
@@ -32,6 +33,10 @@ def test_overview_counts_distinct_ids_and_preserves_input(transactions):
         "date_range": ["2026-09-01", "2026-09-03"],
         "branches": ["Dammam", "Riyadh"],
         "product_count": 2,
+        "products": [
+            {"sku": "01", "product_name": "Product A"},
+            {"sku": "02", "product_name": "Product B"},
+        ],
         "transaction_count": 2,
         "available_fields": list(transactions.columns),
     }
