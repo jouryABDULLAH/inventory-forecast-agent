@@ -8,9 +8,12 @@ from functools import cache
 from pathlib import Path
 from threading import Lock
 from time import perf_counter
+from typing import Literal
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.types import Command
 from markdown_it import MarkdownIt
 from pydantic import BaseModel, Field, model_validator
 from starlette.concurrency import run_in_threadpool
@@ -33,7 +36,7 @@ def get_agent():
     TRACER_PROVIDER = setup_tracing()
     from src.graph import build_graph
 
-    return build_graph()
+    return build_graph(checkpointer=InMemorySaver())
 
 
 @asynccontextmanager
@@ -58,10 +61,19 @@ class ChatRequest(BaseModel):
     prompt: str | None = Field(default=None, max_length=4000)
     session_id: str | None = Field(default=None, max_length=128)
     reset: bool = False
+    decision: Literal["approved", "rejected"] | None = None
+    interrupt_id: str | None = None
 
     @model_validator(mode="after")
     def require_prompt(self):
-        if not self.reset and (not self.prompt or not self.prompt.strip()):
+        if (
+            sum((self.reset, self.decision is not None, bool(self.prompt and self.prompt.strip())))
+            != 1
+        ):
+            raise ValueError("Send exactly one of prompt, decision, or reset.")
+        if self.decision and (not self.session_id or not self.interrupt_id):
+            raise ValueError("A decision requires a session and interrupt ID.")
+        if not self.reset and not self.decision and (not self.prompt or not self.prompt.strip()):
             raise ValueError("Enter a non-empty message.")
         return self
 
@@ -88,6 +100,11 @@ def dashboard():
     }
 
 
+@app.get("/api/orders")
+def orders():
+    return db.get_orders()
+
+
 @app.post("/api/chat")
 def chat(request: ChatRequest):
     """Run in FastAPI's thread pool; reserve only the active conversation."""
@@ -109,25 +126,44 @@ def chat(request: ChatRequest):
                     raise HTTPException(503, "All sessions are busy. Please try again shortly.")
                 SESSIONS.pop(oldest)
             session_id = secrets.token_urlsafe(24)
-            SESSIONS[session_id] = {"state": {"messages": []}, "busy": False}
+            SESSIONS[session_id] = {"busy": False}
         session = SESSIONS[session_id]
         if session["busy"]:
             raise HTTPException(409, "A response is already in progress for this chat.")
+        if request.decision:
+            if request.interrupt_id != session.get("interrupt_id"):
+                raise HTTPException(409, "This approval is no longer pending.")
+            if session.get("retry_decision") not in (None, request.decision):
+                raise HTTPException(409, "Retry the original decision or start a new chat.")
+        elif session.get("interrupt_id"):
+            raise HTTPException(409, "Approve or reject the pending proposal first.")
         session["busy"] = True
         SESSIONS.move_to_end(session_id)
     try:
         with INIT_LOCK:
             agent = get_agent()
         ready = perf_counter()
-        state = session["state"]
+        payload = {"messages": [("user", request.prompt.strip())]} if request.prompt else None
+        if request.decision:
+            payload = None if session.get("retry_decision") else Command(resume=request.decision)
+            session["retry_decision"] = request.decision
         result = agent.invoke(
-            {**state, "messages": [*state["messages"], ("user", request.prompt.strip())]}
+            payload,
+            {"configurable": {"thread_id": session_id}},
         )
         finished = perf_counter()
+        logger.info("Agent setup=%.3fs run=%.3fs", ready - started, finished - ready)
+        if result.get("__interrupt__"):
+            interruption = result["__interrupt__"][0]
+            session.update(interrupt_id=interruption.id, retry_decision=None)
+            return {
+                "session_id": session_id,
+                "interrupt": interruption.value,
+                "interrupt_id": interruption.id,
+            }
+        session.update(interrupt_id=None, retry_decision=None)
         reply = result["messages"][-1].text
         reply_html = MARKDOWN.render(reply)
-        session["state"] = result
-        logger.info("Agent setup=%.3fs run=%.3fs", ready - started, finished - ready)
         return {"session_id": session_id, "reply": reply, "reply_html": reply_html}
     except Exception as exc:
         logger.exception("Chat request failed")

@@ -21,7 +21,7 @@
   .tabs {display: flex; gap: 8px; padding: 16px 5vw 0;}
   .tab {border: 0; border-bottom: 2px solid transparent; padding: 8px 16px; background: transparent; color: var(--ice);}
   .tab[aria-selected="true"] {border-color: var(--ice); font-weight: 600;}
-  #dashboard-panel, #inventory-panel {max-width: 1100px; margin: auto; padding: 24px;}
+  #dashboard-panel, #inventory-panel, #orders-panel {max-width: 1100px; margin: auto; padding: 24px;}
   .metrics {display: flex; flex-wrap: wrap; gap: 24px;}
   .dashboard-table {overflow-x: auto; margin-bottom: 24px;}
   .dashboard-table table {width: 100%; border-collapse: collapse;}
@@ -63,6 +63,7 @@
   textarea {flex: 1; min-width: 0; resize: none; border: 0; background: transparent; color: var(--ice); padding: 9px; line-height: 1.5;}
   textarea::placeholder {color: #27404b88;}
   .send {width: 44px; height: 44px; border: 0; border-radius: 12px; background: var(--ice); color: var(--ink); font-size: 24px;}
+  .approval {display: flex; gap: 8px; margin-top: 12px;}
   #status {max-width: 802px; margin: 8px auto 0; min-height: 20px; font-size: 12px; text-align: center; opacity: .8;}
   [hidden] {display: none !important;}
   @keyframes appear {from {opacity: 0; transform: translateY(5px);} to {opacity: 1; transform: translateY(0);}}
@@ -114,7 +115,7 @@
   <p id="inventory-status" role="status"></p>
   <div class="dashboard-table" id="inventory-table"></div>
 </section>
-<section id="orders-panel" role="tabpanel" aria-labelledby="orders-tab" hidden></section>
+<section id="orders-panel" role="tabpanel" aria-labelledby="orders-tab" hidden><h2>Orders</h2><p id="orders-status" role="status"></p><div class="dashboard-table" id="saved-orders"></div></section>
 <div id="copy-status" role="status" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);"></div>
 <script>
 const $ = id => document.getElementById(id);
@@ -130,6 +131,7 @@ function selectTab(name) {
   $('reset').hidden = name !== 'chat';
   if (name === 'dashboard') loadDashboard();
   if (name === 'inventory') loadInventory();
+  if (name === 'orders') loadOrders();
 }
 for (const name of tabs) {
   $(name + '-tab').onclick = () => selectTab(name);
@@ -144,7 +146,7 @@ function dashboardTable(id, rows, columns, placeholder) {
   const container = $(id); container.replaceChildren();
   if (!rows.length) {
     const note = document.createElement('p');
-    note.textContent = placeholder ? 'Example row - not saved.' : 'No inventory records.';
+    note.textContent = placeholder ? 'Example row - not saved.' : 'No records.';
     container.append(note); rows = placeholder ? [placeholder] : [];
   }
   const table = document.createElement('table'), head = table.createTHead().insertRow();
@@ -178,6 +180,15 @@ async function loadInventory() {
     $('inventory-status').textContent = 'Local demo inventory';
   } catch (error) {$('inventory-status').textContent = error.message;}
 }
+async function loadOrders() {
+  $('orders-status').textContent = 'Loading orders...';
+  try {
+    const response = await fetch('/api/orders');
+    if (!response.ok) throw new Error('Could not load orders. Reopen this tab to retry.');
+    dashboardTable('saved-orders', await response.json(), ['id', 'branch', 'sku', 'quantity', 'status', 'approved_at']);
+    $('orders-status').textContent = '';
+  } catch (error) {$('orders-status').textContent = error.message;}
+}
 function message(role, text, html = null) {
   const item = document.createElement('article');
   item.className = `message ${role}`;
@@ -210,16 +221,41 @@ async function request(body) {
   if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Please check your message and try again.');
   return data;
 }
+function handle(data) {
+  session = data.session_id; $('status').textContent = '';
+  const active = tabs.find(name => name !== 'chat' && !$(name + '-panel').hidden); if (active) selectTab(active);
+  if (!data.interrupt) {message('assistant', data.reply, data.reply_html); return;}
+  const item = message('assistant', data.interrupt.message);
+  const details = document.createElement('pre'), actions = document.createElement('div');
+  details.textContent = JSON.stringify(data.interrupt.transfers ?? data.interrupt.orders, null, 2);
+  actions.className = 'approval';
+  for (const decision of ['approved', 'rejected']) {
+    const button = document.createElement('button');
+    button.type = 'button'; button.className = 'outline';
+    button.textContent = decision === 'approved' ? 'Approve' : 'Reject';
+    button.onclick = async () => {
+      actions.querySelectorAll('button').forEach(el => el.disabled = true); pending(true); $('status').textContent = 'Applying your decision…';
+      try {const next = await request({decision, session_id: session, interrupt_id: data.interrupt_id}); actions.remove(); message('user', decision === 'approved' ? 'Approved' : 'Rejected'); handle(next);}
+      catch (error) {$('status').textContent = error.message; button.disabled = false; button.textContent = 'Retry ' + decision;}
+      finally {unlock();}
+    };
+    actions.append(button);
+  }
+  item.append(details, actions);
+}
+function unlock() {
+  pending($('messages').querySelector('.approval') !== null); $('reset').disabled = false;
+  if (!$('chat-panel').hidden) $('prompt').focus();
+}
 async function send(text) {
   text = text.trim(); if (!text || busy) return;
   pending(true); $('prompt').value = '';
   const user = message('user', text); $('status').textContent = 'Thinking through your request…';
   try {
-    const data = await request({prompt: text, session_id: session});
-    session = data.session_id; message('assistant', data.reply, data.reply_html); $('status').textContent = '';
+    handle(await request({prompt: text, session_id: session}));
   } catch (error) {
     user.remove(); $('prompt').value = text; $('status').textContent = error.message;
-  } finally {pending(false); if (!$('chat-panel').hidden) $('prompt').focus();}
+  } finally {unlock();}
 }
 $('chat').onsubmit = event => {event.preventDefault(); send($('prompt').value);};
 $('prompt').onkeydown = event => {
@@ -232,7 +268,7 @@ $('reset').onclick = async () => {
     await request({reset: true, session_id: session}); session = null;
     $('messages').replaceChildren(); $('prompt').value = ''; $('status').textContent = '';
   } catch (error) {$('status').textContent = error.message;}
-  finally {pending(false); $('prompt').focus();}
+  finally {unlock();}
 };
 </script>
 </body>

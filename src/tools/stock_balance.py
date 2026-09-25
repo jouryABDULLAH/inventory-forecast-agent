@@ -83,6 +83,8 @@ def recommend_redistribution(
     donors are considered across all branches. Omit it for all deficit branches.
     Largest deficits are served first per SKU, using largest remaining surpluses
     first, with alphabetical branch tie-breaks. Quantities are not rounded.
+    Each donor is capped by current stock minus reserved stock as well as projected
+    surplus. Incoming stock cannot be transferred before it arrives.
     All incoming stock is assumed to arrive within the horizon; safety stock is zero.
     Demand for pairs without selected historical sales is assumed zero.
     Returns JSON with matched_pairs (all evaluated inventory pairs), recipient_pairs
@@ -90,7 +92,7 @@ def recommend_redistribution(
     recipient deficits), transfers, and remaining_deficits. matched_pairs=0 means
     no matching inventory; recipient_pairs=0 means no inventory for the target scope.
     With recipient_pairs>0, deficit_pairs=0 means no deficits. Positive deficit_pairs
-    with no transfers means no same-SKU surplus is available. Empty remaining_deficits
+    with no transfers means no same-SKU surplus is transferable now. Empty remaining_deficits
     with positive deficit_pairs means redistribution covers those deficits within
     the 1e-6 balance tolerance. This is only a proposal, not an executed transfer.
     """

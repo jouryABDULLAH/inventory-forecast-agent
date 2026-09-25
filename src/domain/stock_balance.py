@@ -11,6 +11,189 @@ from src.domain.inventory import filter_inventory
 EPS = 1e-6
 
 
+def _reject_duplicate_inventory(inventory: pd.DataFrame) -> None:
+    """Reject repeated (branch, sku) stock rows naming the offending pairs."""
+    duplicates = inventory.loc[inventory.duplicated(["branch", "sku"], keep=False)]
+    if not duplicates.empty:
+        pairs = duplicates[["branch", "sku"]].drop_duplicates().to_dict(orient="records")
+        raise ValueError(f"Duplicate (branch, sku) inventory rows: {pairs}")
+
+
+def calculate_stock_imbalances(
+    inventory: pd.DataFrame,
+    demand: pd.DataFrame,
+    forecast_horizon_days: int,
+    branch_id: str | None = None,
+    product_id: str | None = None,
+) -> dict[str, int | list[dict]]:
+    """Calculate surplus/deficit from inventory and precomputed expected demand."""
+    if type(forecast_horizon_days) is not int or forecast_horizon_days <= 0:
+        raise ValueError("forecast_horizon_days must be a positive integer.")
+
+    _reject_duplicate_inventory(inventory)
+
+    stock = filter_inventory(inventory, branch_id, product_id)
+
+    if stock.empty:
+        return {
+            "matched_pairs": 0,
+            "imbalances": [],
+        }
+
+    if demand.duplicated(["branch", "sku"]).any():
+        raise ValueError("Demand must contain unique (branch, sku) pairs.")
+
+    joined = stock.merge(
+        demand,
+        on=["branch", "sku"],
+        how="left",
+        validate="one_to_one",
+        indicator=True,
+    )
+
+    if joined["_merge"].ne("both").any():
+        missing = joined.loc[
+            joined["_merge"].ne("both"),
+            ["branch", "sku"],
+        ].to_dict(orient="records")
+        raise ValueError(f"Missing demand for inventory pairs: {missing}")
+
+    joined = joined.drop(columns="_merge")
+
+    results = []
+
+    for row in joined.itertuples(index=False):
+        available = float(row.current_stock - row.reserved_qty)
+        incoming = float(row.incoming_qty)
+        expected = float(row.expected_demand_units)
+        safety_stock = 0.0
+
+        balance = available + incoming - expected - safety_stock
+
+        if abs(balance) < EPS:
+            continue
+
+        status = "surplus" if balance > 0 else "deficit"
+
+        results.append(
+            {
+                "branch": row.branch,
+                "sku": row.sku,
+                "product_name": row.product_name,
+                "forecast_horizon_days": forecast_horizon_days,
+                "available_stock": available,
+                "incoming_qty": incoming,
+                "expected_demand_units": expected,
+                "safety_stock": safety_stock,
+                "projected_balance": balance,
+                "status": status,
+                "imbalance_units": abs(balance),
+                "has_sales_history": bool(row.has_sales_history),
+            }
+        )
+
+    return {
+        "matched_pairs": len(stock),
+        "imbalances": sorted(
+            results,
+            key=lambda row: (row["branch"], row["sku"]),
+        ),
+    }
+
+
+def allocate_redistribution(
+    assessment: dict,
+    inventory: pd.DataFrame,
+    target_branch_id: str | None = None,
+    product_id: str | None = None,
+) -> dict:
+    """Allocate same-SKU surpluses from an existing imbalance assessment."""
+    recipient_pairs = len(filter_inventory(inventory, target_branch_id, product_id))
+
+    donors = {}
+    deficits = []
+    # Incoming stock contributes to projected balance, but cannot be shipped now.
+    available_now = {
+        (row.branch, row.sku): max(0.0, float(row.current_stock - row.reserved_qty))
+        for row in inventory.itertuples(index=False)
+    }
+
+    for row in assessment["imbalances"]:
+        if row["status"] == "surplus":
+            transferable = min(
+                row["imbalance_units"], available_now.get((row["branch"], row["sku"]), 0.0)
+            )
+            if transferable <= 0:
+                continue
+            heapq.heappush(
+                donors.setdefault(row["sku"], []),
+                (-transferable, row["branch"]),
+            )
+
+        elif row["status"] == "deficit" and (
+            target_branch_id is None or row["branch"] == target_branch_id
+        ):
+            deficits.append(row)
+
+    deficits.sort(
+        key=lambda row: (
+            row["sku"],
+            -row["imbalance_units"],
+            row["branch"],
+        )
+    )
+
+    transfers = []
+    remaining_deficits = []
+
+    for recipient in deficits:
+        remaining = recipient["imbalance_units"]
+        available = donors.get(recipient["sku"], [])
+
+        while remaining > 0 and available:
+            negative_surplus, donor_branch = heapq.heappop(available)
+
+            surplus = -negative_surplus
+            quantity = min(surplus, remaining)
+
+            transfers.append(
+                {
+                    "sku": recipient["sku"],
+                    "product_name": recipient["product_name"],
+                    "from_branch": donor_branch,
+                    "to_branch": recipient["branch"],
+                    "quantity": quantity,
+                }
+            )
+
+            surplus -= quantity
+            remaining -= quantity
+
+            if surplus > 0:
+                heapq.heappush(
+                    available,
+                    (-surplus, donor_branch),
+                )
+
+        if remaining >= EPS:
+            remaining_deficits.append(
+                {
+                    "branch": recipient["branch"],
+                    "sku": recipient["sku"],
+                    "product_name": recipient["product_name"],
+                    "remaining_deficit_units": remaining,
+                }
+            )
+
+    return {
+        "matched_pairs": assessment["matched_pairs"],
+        "recipient_pairs": recipient_pairs,
+        "deficit_pairs": len(deficits),
+        "transfers": transfers,
+        "remaining_deficits": remaining_deficits,
+    }
+
+
 def recommend_redistribution(
     transactions: pd.DataFrame,
     inventory: pd.DataFrame,
@@ -34,57 +217,13 @@ def recommend_redistribution(
         period_unit=period_unit,
         month=month,
     )
-    recipient_pairs = len(filter_inventory(inventory, target_branch_id, product_id))
-    donors = {}
-    deficits = []
-    for row in assessment["imbalances"]:  # type: ignore
-        if row["status"] == "surplus":
-            heapq.heappush(
-                donors.setdefault(row["sku"], []), (-row["imbalance_units"], row["branch"])
-            )
-        elif row["status"] == "deficit" and (
-            target_branch_id is None or row["branch"] == target_branch_id
-        ):
-            deficits.append(row)
-    deficits.sort(key=lambda row: (row["sku"], -row["imbalance_units"], row["branch"]))
-    transfers, remaining_deficits = [], []
-    for recipient in deficits:
-        remaining = recipient["imbalance_units"]
-        available = donors.get(recipient["sku"], [])
-        while remaining > 0 and available:
-            negative_surplus, donor_branch = heapq.heappop(available)
-            surplus = -negative_surplus
-            quantity = min(surplus, remaining)
-            transfers.append(
-                {
-                    "sku": recipient["sku"],
-                    "product_name": recipient["product_name"],
-                    "from_branch": donor_branch,
-                    "to_branch": recipient["branch"],
-                    "quantity": quantity,
-                }
-            )
-            surplus -= quantity
-            remaining -= quantity
-            if surplus > 0:
-                heapq.heappush(available, (-surplus, donor_branch))
-        # Use the imbalance tolerance for residual floating-point noise.
-        if remaining >= EPS:
-            remaining_deficits.append(
-                {
-                    "branch": recipient["branch"],
-                    "sku": recipient["sku"],
-                    "product_name": recipient["product_name"],
-                    "remaining_deficit_units": remaining,
-                }
-            )
-    return {
-        "matched_pairs": assessment["matched_pairs"],
-        "recipient_pairs": recipient_pairs,
-        "deficit_pairs": len(deficits),
-        "transfers": transfers,
-        "remaining_deficits": remaining_deficits,
-    }
+
+    return allocate_redistribution(
+        assessment=assessment,
+        inventory=inventory,
+        target_branch_id=target_branch_id,
+        product_id=product_id,
+    )
 
 
 def find_stock_imbalances(
@@ -102,58 +241,39 @@ def find_stock_imbalances(
     if type(forecast_period) is not int or forecast_period <= 0:
         raise ValueError("forecast_period must be a positive integer.")
 
-    days = coverage_days(forecast_period, period_unit, month)
-    duplicates = inventory.loc[inventory.duplicated(["branch", "sku"], keep=False)]
+    _reject_duplicate_inventory(inventory)
 
-    if not duplicates.empty:
-        pairs = duplicates[["branch", "sku"]].drop_duplicates().to_dict(orient="records")
-        raise ValueError(f"Duplicate (branch, sku) inventory rows: {pairs}")
+    days = coverage_days(
+        forecast_period,
+        period_unit,
+        month,
+    )
 
-    stock = filter_inventory(inventory, branch_id, product_id)
+    # Build exactly the pairs whose imbalance is being requested.
+    stock = filter_inventory(
+        inventory,
+        branch_id,
+        product_id,
+    )
+
     if stock.empty:
-        return {"matched_pairs": 0, "imbalances": []}
+        return {
+            "matched_pairs": 0,
+            "imbalances": [],
+        }
 
     demand = expected_demand_for_pairs(
-        transactions, stock[["branch", "sku"]], days, start_date, end_date
+        transactions,
+        stock[["branch", "sku"]],
+        days,
+        start_date,
+        end_date,
     )
-    joined = stock.merge(demand, on=["branch", "sku"], validate="one_to_one")
-    results = []
 
-    for row in joined.itertuples(index=False):
-        available = float(row.current_stock - row.reserved_qty)
-        incoming = float(row.incoming_qty)
-        expected = float(row.expected_demand_units)
-        safety_stock = 0
-
-        balance = available + incoming - expected - safety_stock
-
-        if abs(balance) < EPS:
-            status = "balanced"
-        elif balance > 0:
-            status = "surplus"
-        else:
-            status = "deficit"
-
-        if status == "balanced":
-            continue
-
-        results.append(
-            {
-                "branch": row.branch,
-                "sku": row.sku,
-                "product_name": row.product_name,
-                "forecast_horizon_days": days,
-                "available_stock": available,
-                "incoming_qty": incoming,
-                "expected_demand_units": expected,
-                "safety_stock": safety_stock,
-                "projected_balance": balance,
-                "status": status,
-                "imbalance_units": abs(balance),
-                "has_sales_history": bool(row.has_sales_history),
-            }
-        )
-    return {
-        "matched_pairs": len(stock),
-        "imbalances": sorted(results, key=lambda row: (row["branch"], row["sku"])),
-    }
+    return calculate_stock_imbalances(
+        inventory=inventory,
+        demand=demand,
+        forecast_horizon_days=days,
+        branch_id=branch_id,
+        product_id=product_id,
+    )
