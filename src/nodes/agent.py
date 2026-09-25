@@ -13,7 +13,7 @@ from src.state import AgentState
 
 
 def inventory_agent(model: BaseChatModel, tools: Sequence[BaseTool]) -> CompiledStateGraph:
-    """Return a runnable agent that owns tool binding, execution, and routing."""
+    """Return a runnable create_agent that owns tool binding, execution, and routing."""
     return create_agent(
         model=model,
         tools=list(tools),

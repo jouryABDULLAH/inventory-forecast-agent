@@ -1,4 +1,9 @@
-# Transfer approval
+# Reference workflow: transfer approval
+
+`inventory_operations.py` is retained for reference and standalone testing. The
+active app graph is `START -> create_agent -> END`; it does not execute this
+workflow. Registered tools still read SQLite inventory and propose purchases,
+but do not execute transfers or save orders.
 
 The inventory operations workflow interrupts before any transfer writes. Run it
 with a checkpointer and a stable thread ID, then resume that same thread with
@@ -20,9 +25,8 @@ result = graph.invoke(Command(resume="approved"), config)  # or "rejected"
 # result = graph.invoke(Command(resume="approved"), config)
 ```
 
-When embedded in the main graph, supply the checkpointer to `build_graph`;
-the operations subgraph inherits it. Resume the parent graph on the same thread.
-The current web chat does not yet provide the approval/resume UI.
+The main graph no longer embeds this subgraph. The existing approval UI is retained
+for future tool integration.
 The example uses process-local checkpoints, so pending reviews do not survive
 server restarts. SQLite inventory and executed transfer records do persist.
 

@@ -34,7 +34,7 @@ def tool_call(**overrides) -> AIMessage:
 
 @pytest.fixture
 def sales_tool():
-    # A deterministic test double; production tools remain unimplemented.
+    # A deterministic test double without data-source calls.
     @tool
     def query_sales(
         start_date: str, end_date: str, period: Literal["daily", "weekly"] = "daily"
@@ -119,6 +119,17 @@ async def test_answer_without_tools_exits(settings):
     result = await graph.ainvoke({"messages": [("user", "Help me plan.")]})
     assert len(result["messages"]) == 2
     assert result["messages"][-1].content == "What is your lead time?"
+
+
+def test_graph_has_only_the_agent_node(settings):
+    graph = build_graph(
+        model=ScriptedModel(responses=[AIMessage(content="OK")]), tools=[], settings=settings
+    )
+    assert set(graph.get_graph().nodes) == {"__start__", "agent", "__end__"}
+    assert {(edge.source, edge.target) for edge in graph.get_graph().edges} == {
+        ("__start__", "agent"),
+        ("agent", "__end__"),
+    }
 
 
 async def test_declared_tool_error_returns_to_model(settings):
