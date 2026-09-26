@@ -44,20 +44,29 @@ def test_partial_coverage_and_read_only(sources):
     tx, inv, loaders = sources
     tx_before, inv_before = tx.copy(deep=True), inv.copy(deep=True)
     assert invoke(target_branch_id="Riyadh") == {
-        "matched_pairs": 2,
-        "recipient_pairs": 1,
-        "deficit_pairs": 1,
-        "redistribution_transfers": 1,
-        "remaining_deficit_pairs": 1,
-        "purchase_required": True,
-        "purchase_requests": [
-            {"branch": "Riyadh", "product_name": None, "sku": "X", "purchase_quantity": 40}
-        ],
-        "proposed_transfers": [
+        "horizon_days": 1,
+        "branch_scope": "Riyadh",
+        "summary": {
+            "shortages_found": 1,
+            "covered_by_transfer": 0,
+            "partially_covered": 1,
+            "need_purchase": 1,
+            "transfer_count": 1,
+        },
+        "transfers": [
             {
-                "sku": "X", "product_name": None,
+                "product": None, "sku": "X",
                 "from_branch": "Qassim", "to_branch": "Riyadh", "quantity": 60,
-                "donor_status": "other", "donor_days_of_cover": None,
+                "donor_status": "other",
+            }
+        ],
+        "purchase_orders": [
+            {
+                "product": None, "sku": "X", "branch": "Riyadh", "quantity": 40,
+                "basis": {
+                    "expected_demand": 100, "available": 0,
+                    "incoming": 0, "received_by_transfer": 60,
+                },
             }
         ],
     }
@@ -80,25 +89,22 @@ def test_coverage_and_ceiling(sources, donor_stock, recipient_stock, deficits, t
     _, inv, _ = sources
     inv["current_stock"] = [recipient_stock, donor_stock]
     result = invoke()
-    assert result["deficit_pairs"] == deficits
-    assert result["redistribution_transfers"] == transfers
-    assert result["purchase_required"] == (quantity is not None)
-    assert result["remaining_deficit_pairs"] == int(quantity is not None)
-    assert result["purchase_requests"] == (
-        []
-        if quantity is None
-        else [{"branch": "Riyadh", "product_name": None, "sku": "X", "purchase_quantity": quantity}]
-    )
+    assert result["summary"]["shortages_found"] == deficits
+    assert result["summary"]["transfer_count"] == transfers
+    assert result["summary"]["need_purchase"] == int(quantity is not None)
+    assert [
+        (order["branch"], order["product"], order["sku"], order["quantity"])
+        for order in result["purchase_orders"]
+    ] == ([] if quantity is None else [("Riyadh", None, "X", quantity)])
 
 
 @pytest.mark.parametrize("filters", [{"product_id": "missing"}, {"target_branch_id": "missing"}])
 def test_missing_scope(sources, filters):
     result = invoke(**filters)
-    assert result["recipient_pairs"] == 0
-    assert result["deficit_pairs"] == 0
-    assert not result["purchase_required"]
-    assert result["purchase_requests"] == []
-    assert result["matched_pairs"] == (0 if "product_id" in filters else 2)
+    assert result["summary"]["shortages_found"] == 0
+    assert result["summary"]["need_purchase"] == 0
+    assert result["transfers"] == []
+    assert result["purchase_orders"] == []
 
 
 def test_stages_match_composite_domain_result(sources, monkeypatch):
@@ -124,7 +130,12 @@ def test_stages_match_composite_domain_result(sources, monkeypatch):
         period_unit="months",
         month="February",
     )
-    assert {key: result[key] for key in expected} == expected
+    assert result["horizon_days"] == 28
+    assert result["summary"]["shortages_found"] == expected["deficit_pairs"]
+    assert result["summary"]["transfer_count"] == expected["redistribution_transfers"]
+    assert [(o["branch"], o["sku"], o["quantity"]) for o in result["purchase_orders"]] == [
+        (r["branch"], r["sku"], r["purchase_quantity"]) for r in expected["purchase_requests"]
+    ]
     assert forecast.call_count == imbalance.call_count == allocation.call_count == 1
     assert forecast.call_args.args[2:] == (28, "2026-09-01", "2026-09-01")
     assert imbalance.call_args.kwargs["product_id"] == "X"
@@ -163,17 +174,18 @@ def test_slow_moving_priority_preserves_capacity_and_purchase_totals(
         purchasing.stock_balance.recommend_redistribution(tx, inv, 1, target_branch_id="R")
     )
     result = invoke(target_branch_id="R")
-    moves = result["proposed_transfers"]
+    moves = result["transfers"]
     assert [row["from_branch"] for row in moves] == ["Z", "B", "A", "C"]
     assert [row["donor_status"] for row in moves] == [
         "non_moving", "slow_moving", "slow_moving", "other"
     ]
-    assert [row["donor_days_of_cover"] for row in moves] == [None, 100, 90, None]
     assert [row["quantity"] for row in moves] == [20, 99, 178, 490 if remaining else 163]
     assert all(row["sku"] == "X" and row["to_branch"] == "R" for row in moves)
     assert sum(row["quantity"] for row in moves) + remaining == recipient_demand - 40
-    assert result["purchase_requests"] == baseline["purchase_requests"]
-    assert result["purchase_required"] == bool(remaining)
+    assert [(o["branch"], o["sku"], o["quantity"]) for o in result["purchase_orders"]] == [
+        (r["branch"], r["sku"], r["purchase_quantity"]) for r in baseline["purchase_requests"]
+    ]
+    assert bool(result["purchase_orders"]) == bool(remaining)
     history.assert_called_once_with()
     stock.assert_called_once_with()
     pd.testing.assert_frame_equal(tx, original_tx)
@@ -192,7 +204,7 @@ def test_ranked_donors_reorder_remaining_capacity_and_break_ties(monkeypatch):
     )
     monkeypatch.setattr(purchasing, "load_transactions", lambda: tx)
     monkeypatch.setattr(purchasing, "load_inventory", lambda: inv)
-    moves = invoke()["proposed_transfers"]
+    moves = invoke()["transfers"]
     assert [(m["from_branch"], m["to_branch"], m["quantity"]) for m in moves] == [
         ("A", "R", 40), ("B", "S", 40)
     ]
@@ -205,8 +217,8 @@ def test_slow_moving_status_does_not_make_incoming_transferable(sources):
     inv["incoming_qty"] = [0, 100]
     # Qassim covers 80 days, but its current stock cannot cover the 100-day horizon.
     result = invoke(forecast_period=100, target_branch_id="Riyadh")
-    assert result["proposed_transfers"] == []
-    assert result["purchase_requests"][0]["purchase_quantity"] == 100
+    assert result["transfers"] == []
+    assert result["purchase_orders"][0]["quantity"] == 100
 
 
 @pytest.mark.parametrize("args", [{}, {"forecast_period": 0}, {"forecast_period": 1.5}])

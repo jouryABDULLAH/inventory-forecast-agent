@@ -48,18 +48,16 @@ def propose_purchase_request(
     Classification uses the same historical dates. Within each priority, use
     largest remaining transferable surplus, then alphabetical branch name.
 
-    Returns JSON: matched_pairs counts all evaluated inventory pairs; recipient_pairs
-    counts target-scope pairs. Zero in either means no data in that scope, not
-    sufficient stock. 
-    
-    With recipient_pairs>0, deficit_pairs=0 means no deficits.
-    Positive deficit_pairs with remaining_deficit_pairs=0 means proposed transfers
-    cover all deficits; otherwise purchase_required=true and purchase_requests
-    lists remaining purchases. 
-    redistribution_transfers counts proposed transfers.
-    proposed_transfers includes donor_status and donor_days_of_cover; for other
-    donors days of cover is not reported (null). Transfers remain proposals.
-    External execution requires human approval.
+    Returns JSON with horizon_days, branch_scope, summary, transfers and
+    purchase_orders. summary counts shortages_found, covered_by_transfer (fully
+    covered), partially_covered, need_purchase and transfer_count.
+    Each transfer lists product, sku, from_branch, to_branch, quantity and
+    donor_status (non_moving, slow_moving or other).
+    Each purchase order lists product, sku, branch, quantity and basis:
+    expected_demand, available (current minus reserved, may be negative),
+    incoming and received_by_transfer. Quantity is expected_demand minus the
+    other three, rounded up. Empty purchase_orders means no purchase is needed.
+    Transfers remain proposals. External execution requires human approval.
     """
     try:
         # 1. Load each source once.
