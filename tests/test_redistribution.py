@@ -123,6 +123,24 @@ def test_partial_redistribution_riyadh_preserves_inventory_and_donor_limits():
     pd.testing.assert_frame_equal(inv, original_inventory)
 
 
+@pytest.mark.parametrize("donor_incoming", [0, 50, 200])
+def test_incoming_reduces_recipient_need_but_not_donor_retained_demand(donor_incoming):
+    tx, inv = frames([("A", "X", 50), ("B", "X", -100)])
+    inv.loc[inv["branch"] == "A", "reserved_qty"] = 20
+    inv["incoming_qty"] = [donor_incoming, 40]
+    before = inv.copy(deep=True)
+
+    # A has 130 available and needs 100 itself; B needs 100 minus 40 incoming.
+    result = domain.recommend_redistribution(tx, inv, 1)
+    assert result["transfers"] == [
+        {"product_name": None, "sku": "X", "from_branch": "A", "to_branch": "B", "quantity": 30}
+    ]
+    assert result["remaining_deficits"] == [
+        {"branch": "B", "product_name": None, "sku": "X", "remaining_deficit_units": 30}
+    ]
+    pd.testing.assert_frame_equal(inv, before)
+
+
 def test_same_sku_target_scope_and_no_data():
     tx, inv = frames(
         [("A", "X", 40), ("B", "X", -30), ("C", "X", -70), ("A", "Y", 100), ("B", "Z", -20)]

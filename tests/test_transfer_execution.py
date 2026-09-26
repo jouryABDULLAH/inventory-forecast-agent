@@ -293,7 +293,9 @@ def test_node_retry_after_commit_does_not_repeat_writes(seeded, monkeypatch, kin
     )
 
 
-@pytest.mark.parametrize("current,reserved,expected", [(0, 0, 0), (50, 20, 30)])
+@pytest.mark.parametrize(
+    "current,reserved,expected", [(0, 0, 0), (50, 20, 0), (120, 20, 0), (150, 20, 30)]
+)
 def test_incoming_surplus_capped_before_review(seeded, current, reserved, expected):
     with sqlite3.connect(db.DB_PATH) as connection:
         connection.execute(

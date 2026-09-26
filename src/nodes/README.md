@@ -42,6 +42,6 @@ Call `init_db()` on startup to create the additive `completed_batches` table for
 existing demo databases. Direct service callers must pass a stable `batch_id` to
 receive the same retry protection.
 
-Redistribution caps each donor by both projected surplus and currently available
-stock (current minus reserved). Incoming stock contributes to projected coverage,
-but not to immediately executable transfer quantities.
+Redistribution caps each donor by projected surplus and current stock minus reserved
+stock minus its own forecast demand (floored at zero). Incoming stock reduces
+recipient deficits but never increases donor capacity.

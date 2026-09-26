@@ -112,7 +112,7 @@ def allocate_redistribution(
 
     donors = {}
     deficits = []
-    # Incoming stock contributes to projected balance, but cannot be shipped now.
+    # Incoming reduces recipients' need; donors retain their own demand from current stock.
     available_now = {
         (row.branch, row.sku): max(0.0, float(row.current_stock - row.reserved_qty))
         for row in inventory.itertuples(index=False)
@@ -120,9 +120,11 @@ def allocate_redistribution(
 
     for row in assessment["imbalances"]:
         if row["status"] == "surplus":
-            transferable = min(
-                row["imbalance_units"], available_now.get((row["branch"], row["sku"]), 0.0)
+            physical_surplus = (
+                available_now.get((row["branch"], row["sku"]), 0.0)
+                - row["expected_demand_units"]
             )
+            transferable = min(row["imbalance_units"], max(0.0, physical_surplus))
             if transferable <= 0:
                 continue
             heapq.heappush(
