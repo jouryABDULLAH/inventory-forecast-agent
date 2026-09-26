@@ -20,26 +20,38 @@ def find_slow_moving_items(
     """Assess stocked inventory pairs using historical daily net sales."""
     if not isfinite(threshold_days) or threshold_days <= 0:
         raise ValueError("threshold_days must be a positive finite number.")
+    
     duplicates = inventory.loc[inventory.duplicated(["branch", "sku"], keep=False)]
+
     if not duplicates.empty:
         pairs = duplicates[["branch", "sku"]].drop_duplicates().to_dict(orient="records")
         raise ValueError(f"Duplicate (branch, sku) inventory rows: {pairs}")
+   
     stock = filter_inventory(inventory, branch_id, product_id)
+    
     product_names = product_names_by_sku(transactions)
+    
     items = []
     for row in stock.to_dict(orient="records"):
+        # Available stock =  current stock - reserved stock
         available = float(row["current_stock"] - row["reserved_qty"])
         if available <= 0:
             continue
+
+        # Calculate: average_daily_units_sold
         average = historical_daily_units_average(
             transactions, row["branch"], row["sku"], start_date, end_date
         )
+
         if average == 0:
             status, days_of_cover = "non_moving", None
         else:
+            # Days of cover = available_stock / average_daily_units_sold (how many days does the current stock covers, assuming sales rate unchanged)
             days_of_cover = available / average
+            
             if days_of_cover <= threshold_days:
                 continue
+
             status = "slow_moving"
         items.append(
             {

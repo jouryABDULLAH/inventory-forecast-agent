@@ -23,7 +23,8 @@ def build_graph(
     settings: Settings | None = None,
     checkpointer: BaseCheckpointSaver | None = None,
 ) -> CompiledStateGraph:
-    """Build START -> create_agent -> END, preserving tool middleware and history."""
+    """Build Agent Graph."""
+
     settings = settings if settings is not None else Settings()
     model = model if model is not None else create_model(settings)
     registered_tools = list(tools) if tools is not None else get_tools()
@@ -32,6 +33,7 @@ def build_graph(
     builder.add_node("agent", inventory_agent(model, registered_tools))
     builder.add_edge(START, "agent")
     builder.add_edge("agent", END)
+    
     graph = builder.compile(checkpointer=checkpointer, name="inventory_agent")
     return graph.with_config({"recursion_limit": settings.recursion_limit})
 

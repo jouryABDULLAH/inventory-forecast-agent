@@ -14,6 +14,7 @@ from src.tools._progress import report_progress
 def get_data_overview() -> str:
     """Provides dataset metadata: available dates, branches, products/SKUs, fields, counts.
     Describes transactions and inventory without returning individual rows.
+    Use for analysis questions only.
 
     Use to explore the data and to answer questions about what data is available. 
     Returns UTC date bounds, branches,

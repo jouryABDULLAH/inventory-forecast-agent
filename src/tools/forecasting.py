@@ -22,6 +22,7 @@ def forecast_demand(
     month: str | None = None,
 ) -> str:
     """Estimate unit demand from historical daily net sales and a required future horizon.
+    Use for analysis questions only.
     
     Omit both identifiers for all recorded branch/SKU pairs; branch only returns
     all recorded products there, product only returns its recorded branches, and

@@ -26,6 +26,7 @@ def propose_purchase_request(
     month: str | None = None,
 ) -> str:
     """Propose purchases for deficits remaining after proposed redistribution.
+    Always use this for any purchase or order proposal.
 
     Read-only: does not create external orders, execute transfers, modify inventory,
     or write to Sheets. 

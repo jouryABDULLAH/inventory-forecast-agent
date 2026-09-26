@@ -23,6 +23,7 @@ def find_stock_imbalances(
     month: str | None = None,
 ) -> str:
     """Find projected shortages and excess stock across branches over the coverage period.
+    Use for analysis questions only.
 
     forecast_period is required; ask for the future period if missing.
     period_unit accepts days/weeks/months, with months
@@ -77,6 +78,7 @@ def recommend_redistribution(
     month: str | None = None,
 ) -> str:
     """Recommend stock transfers across branches without executing them.
+    Use for analysis questions only.
 
     forecast_period is required. Days/weeks/months use the same conversions as
     imbalance analysis: 7 days/week, 30 days/month unless month is named (Feb=28).

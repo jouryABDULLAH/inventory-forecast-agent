@@ -18,6 +18,7 @@ def calculate_stock_coverage(
     end_date: str | None = None,
 ) -> str:
     """Calculate coverage days for current stock; answering "How many days will this stock last?".
+    Use for analysis questions only.
     
     Omit product_id to return a list for all inventory SKUs in the branch, sorted
     by SKU (empty list if no inventory matches). A specified SKU returns one object.

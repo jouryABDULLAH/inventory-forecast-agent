@@ -24,6 +24,7 @@ def get_sales_breakdown(
     top_n: Annotated[int, Field(strict=True, gt=0)] | None = None,
 ) -> str:
     """Compare or rank sales by branch or product (SKU), highest metric first.
+    Use for analysis questions only.
     
     Missing dates use full dataset bounds before filters; dates are inclusive UTC
     YYYY-MM-DD. Units and SAR revenue include negative returns.
@@ -68,6 +69,7 @@ def get_sales_summary(
     product_id: str | None = None,
 ) -> str:
     """Summarize sales over inclusive YYYY-MM-DD UTC dates, optionally by branch/SKU.
+    Use for analysis questions only.
     
     Missing dates use full dataset bounds before filters; the returned start_date and
     end_date report the window used.
@@ -113,6 +115,7 @@ def calculate_daily_units_average(
     product_id: str | None = None,
 ) -> str:
     """Calculate average net units sold per UTC day over inclusive YYYY-MM-DD dates.
+    Use for analysis questions only.
     
     Missing dates use full dataset bounds before filters; the returned start_date and
     end_date report the window used.
@@ -145,6 +148,7 @@ def calculate_weekly_units_average(
 ) -> str:
     """
     Calculate average net units sold across complete weeks in a UTC date range.
+    Use for analysis questions only.
     
     Missing dates use full dataset bounds before filters; the returned start_date and
     end_date report the window used.
@@ -177,6 +181,7 @@ def find_slow_moving_items(
     end_date: str | None = None,
 ) -> str:
     """Find slow-moving inventory based on historical sales; default threshold is 60 days.
+    Use for analysis questions only.
     
     Available stock is current minus reserved; incoming_qty is excluded from days
     of cover. Positive stock with zero average sales is included as non_moving

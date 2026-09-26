@@ -21,18 +21,18 @@ from src.tools.stock_balance import find_stock_imbalances, recommend_redistribut
 def get_tools() -> list[BaseTool]:
     """Return the agent's business tools."""
     return [
-        get_data_overview,
-        get_sales_summary,
-        get_sales_breakdown,
-        query_sales,
-        calculate_daily_units_average,
-        calculate_weekly_units_average,
-        query_inventory,
-        calculate_stock_coverage,
-        forecast_demand,
-        find_slow_moving_items,
-        find_stock_imbalances,
-        recommend_redistribution,
-        propose_purchase_request,
-        send_email,
+        get_data_overview, # analysis
+        get_sales_summary, # analysis
+        get_sales_breakdown, # analysis
+        query_sales,  # analysis - fetch data
+        calculate_daily_units_average, # analysis
+        calculate_weekly_units_average, # analysis 
+        query_inventory, # analysis - fetch data
+        calculate_stock_coverage, # analysis
+        forecast_demand, # analysis
+        find_slow_moving_items, # analysis
+        find_stock_imbalances, # analysis
+        recommend_redistribution, # propose - workflow
+        propose_purchase_request, # propose -  workflow
+        send_email, # execute
     ]

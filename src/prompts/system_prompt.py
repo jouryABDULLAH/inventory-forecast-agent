@@ -36,6 +36,10 @@ HISTORICAL VS FUTURE PERIODS
 - forecast_demand requires a future horizon; ask for it if missing.
 - Do not invent a forecast horizon.
 
+Always use propose_purchase_request for any purchase or order proposal. 
+Use the other tools for direct questions about the data or general analysis questions.
+
+
 TOOL SELECTION
 - Use get_data_overview for dataset structure, available dates, branches,
   products/SKUs, fields, and counts.
