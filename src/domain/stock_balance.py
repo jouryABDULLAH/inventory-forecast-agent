@@ -112,7 +112,7 @@ def allocate_redistribution(
 ) -> dict:
     """Allocate surpluses, optionally prioritizing historical slow-moving status.
 
-    Non-moving first, then slow-moving by highest days of cover, then other
+    Non-moving first, then slow-moving by highest days of cover, then normal
     donors. Within each priority, use largest remaining surplus and branch name.
     Classification affects ordering only; physical donor limits still apply.
     Transfer whole units: ceil the shortage, capped by floor of donor capacity.
@@ -190,10 +190,10 @@ def allocate_redistribution(
             if slow_moving_items is not None:
                 classification = classifications.get((donor_branch, recipient["sku"]), {})
                 transfers[-1].update(
-                    donor_status=classification.get("status", "other"),
+                    donor_status=classification.get("status", "normal"),
                     donor_days_of_cover=classification.get("days_of_cover"),
                 )
-                if transfers[-1]["donor_status"] == "other":
+                if transfers[-1]["donor_status"] == "normal":
                     transfers[-1]["source_reason"] = f"فائض متاح: {floor(surplus)} وحدة"
 
             surplus -= quantity

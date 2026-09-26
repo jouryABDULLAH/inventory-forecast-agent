@@ -24,43 +24,29 @@ def propose_purchase_request(
     start_date: str | None = None,
     end_date: str | None = None,
     period_unit: Literal["days", "weeks", "months"] = "days",
-    month: str | None = None,
+    month: Annotated[str | None, Field(
+    description="English month name (e.g. 'october') when the user names a specific month. "
+                "Then forecast_period=1, period_unit='months'."
+    )] = None,
 ) -> str:
-    """Propose purchases for deficits remaining after proposed redistribution.
-    Always use this for any purchase or order proposal.
+    """Propose stock replenishment for a future horizon.
+    Always use this for any purchase, order, or replenishment request.
 
-    Read-only: does not create external orders, execute transfers, modify inventory,
-    or write to Sheets. 
-    
-    Purchases assume the recommended transfers occur.
-    Residual quantities round up to whole units (37.6 becomes 38).
-    forecast_period is required; ask for a future horizon if missing.
+    Step 1: covers shortages by transferring surplus stock between branches.
+    Step 2: proposes purchase orders only for what transfers could not cover.
+    Read-only: nothing is executed; the proposal requires user approval.
 
-    Weeks use 7 days; months use 30 days unless named (February uses 28).
-    Historical dates are inclusive UTC YYYY-MM-DD; omitted bounds use full history.
-    target_branch_id restricts recipients, never donors. 
-    
-    Omitted filters include all branches/SKUs.
-    Incoming stock is assumed to arrive within the horizon.
-    Safety stock is zero; no historical sales means zero estimated demand.
-    Eligible donors are ranked non-moving first, then slow-moving (over 60 days
-    of current available stock) by highest days of cover, then other donors.
-    Classification uses the same historical dates. Within each priority, use
-    largest remaining transferable surplus, then alphabetical branch name.
-    Transfer quantities round shortages up, capped by donor capacity rounded down.
-    Purchase quantities use the shortage remaining after these whole-unit transfers.
+    Args:
+    - forecast_period: required future horizon. Ask the user if missing.
+    - period_unit / month: unit of forecast_period.
+    - target_branch_id: branch to replenish. Other branches can still send it stock.
+    - product_id: limit to one product.
+    - start_date / end_date: historical sales period used for demand (YYYY-MM-DD).
 
-    Returns JSON with horizon_days, branch_scope, summary, transfers and
-    purchase_orders. summary counts shortages_found, covered_by_transfer (fully
-    covered), partially_covered, need_purchase and transfer_count.
-    Each transfer lists product, sku, from_branch, to_branch, quantity and
-    donor_status (non_moving, slow_moving or other).
-    Normal donors' source_reason shows whole transferable units before that transfer.
-    Each purchase order lists product, sku, branch, quantity and basis:
-    expected_demand, available (current minus reserved, may be negative),
-    incoming and received_by_transfer. Quantity is expected_demand minus the
-    other three, rounded up. Empty purchase_orders means no purchase is needed.
-    Transfers remain proposals. External execution requires human approval.
+    Output notes:
+    - Quantities are whole units. basis explains each purchase quantity.
+    - Incoming stock is assumed to arrive within the horizon.
+    - Empty purchase_orders means no purchase is needed.
     """
     try:
         # 1. Load each source once.

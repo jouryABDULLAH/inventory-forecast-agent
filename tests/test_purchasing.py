@@ -57,7 +57,7 @@ def test_partial_coverage_and_read_only(sources):
             {
                 "product": None, "sku": "X",
                 "from_branch": "Qassim", "to_branch": "Riyadh", "quantity": 60,
-                "donor_status": "other",
+                "donor_status": "normal",
                 "source_reason": "فائض متاح: 60 وحدة",
             }
         ],
@@ -178,7 +178,7 @@ def test_slow_moving_priority_preserves_capacity_and_purchase_totals(
     moves = result["transfers"]
     assert [row["from_branch"] for row in moves] == ["Z", "B", "A", "C"]
     assert [row["donor_status"] for row in moves] == [
-        "non_moving", "slow_moving", "slow_moving", "other"
+        "non_moving", "slow_moving", "slow_moving", "normal"
     ]
     assert [row["quantity"] for row in moves] == [20, 99, 178, 490 if remaining else 163]
     assert all(row["sku"] == "X" and row["to_branch"] == "R" for row in moves)
