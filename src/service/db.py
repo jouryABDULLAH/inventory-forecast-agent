@@ -1,6 +1,8 @@
-"""Local demo state. Google Sheets is only used to seed empty inventory."""
+"""Local demo state with sheet seeding, comparison, and explicit atomic resets."""
 
+import hashlib
 import json
+import logging
 import math
 import sqlite3
 from contextlib import closing
@@ -10,6 +12,112 @@ from pathlib import Path
 import pandas as pd
 
 DB_PATH = Path(__file__).resolve().parents[2] / "demo.sqlite3"
+INVENTORY_FIELDS = ["branch", "sku", "current_stock", "reserved_qty", "incoming_qty"]
+logger = logging.getLogger(__name__)
+
+
+def _inventory_rows(frame: pd.DataFrame) -> list[tuple]:
+    """Canonical ordering and numeric representation for checksums and reset inserts."""
+    selected = frame[INVENTORY_FIELDS].copy()
+    if selected.isna().any().any() or selected.duplicated(["branch", "sku"]).any():
+        raise ValueError("Inventory must have non-null fields and unique branch/SKU pairs.")
+    for field in INVENTORY_FIELDS[2:]:
+        selected[field] = selected[field].astype(float)
+        if not selected[field].map(math.isfinite).all():
+            raise ValueError(f"Inventory {field} must contain finite numbers.")
+        selected.loc[selected[field].eq(0), field] = 0.0
+    return list(selected.sort_values(["branch", "sku"]).itertuples(index=False, name=None))
+
+
+def compare_inventory(inventory_df: pd.DataFrame) -> dict:
+    """Compare sheet stock with runtime stock without modifying either source."""
+    stored, sheet = _inventory_rows(get_inventory_state()), _inventory_rows(inventory_df)
+
+    def checksum(rows):
+        return hashlib.sha256(json.dumps(rows, ensure_ascii=False).encode("utf-8")).hexdigest()
+
+    db_checksum, sheet_checksum = checksum(stored), checksum(sheet)
+    db_rows, sheet_rows = {row[:2]: row[2:] for row in stored}, {row[:2]: row[2:] for row in sheet}
+    mismatched = sorted(
+        pair
+        for pair in db_rows.keys() | sheet_rows.keys()
+        if db_rows.get(pair) != sheet_rows.get(pair)
+    )
+    matches = len(stored) == len(sheet) and db_checksum == sheet_checksum
+    if not matches:
+        logger.warning(
+            "Inventory differs from Sheets: DB rows=%d, sheet rows=%d; "
+            "mismatched (branch, sku)=%s. Existing demo state preserved. "
+            "Executed transfers may explain differences. To reset: python -m scripts.reset_demo",
+            len(stored),
+            len(sheet),
+            mismatched,
+        )
+    return {
+        "matches": matches,
+        "db_rows": len(stored),
+        "sheet_rows": len(sheet),
+        "db_checksum": db_checksum,
+        "sheet_checksum": sheet_checksum,
+        "mismatched_pairs": mismatched,
+    }
+
+
+def reset_demo() -> dict:
+    """Fetch fresh sheet inventory and atomically replace all mutable demo state.
+
+    Caller owns confirmation. Does not write to Sheets. Existing proposal tables
+    and tables referencing the cleared tables are deleted child-first.
+    """
+    from src.service.data import load_inventory
+
+    rows = _inventory_rows(load_inventory())  # Fetch/validate before any deletion.
+    now = datetime.now(UTC).isoformat()
+    with closing(sqlite3.connect(DB_PATH)) as connection, connection:
+        connection.execute("PRAGMA foreign_keys=ON")
+        connection.execute("BEGIN IMMEDIATE")
+        tables = {
+            row[0]
+            for row in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
+            )
+        }
+
+        def quoted(name):
+            return '"' + name.replace('"', '""') + '"'
+
+        parents = {
+            table: {
+                row[2] for row in connection.execute(f"PRAGMA foreign_key_list({quoted(table)})")
+            }
+            for table in tables
+        }
+        targets = tables & {"proposals", "orders", "transfers", "completed_batches"}
+        while children := {table for table in tables - targets if parents[table] & targets}:
+            targets |= children
+        targets.add("inventory_state")
+        deleted = {
+            table: connection.execute(f"SELECT COUNT(*) FROM {quoted(table)}").fetchone()[0]
+            for table in sorted(targets)
+        }
+        while targets:
+            leaves = sorted(
+                table
+                for table in targets
+                if not any(table in parents[other] for other in targets - {table})
+            )
+            if not leaves:
+                raise ValueError("Cannot reset demo tables with cyclic foreign keys.")
+            for table in leaves:
+                connection.execute(f"DELETE FROM {quoted(table)}")
+                targets.remove(table)
+        connection.executemany(
+            "INSERT INTO inventory_state "
+            "(branch, sku, current_stock, reserved_qty, incoming_qty, updated_at) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            [(*row, now) for row in rows],
+        )
+    return {"rows_deleted": deleted, "inventory_rows_loaded": len(rows)}
 
 
 def init_db() -> None:

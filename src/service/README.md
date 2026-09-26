@@ -1,5 +1,22 @@
 # Sheets service
 
+Runtime inventory comes from `db.get_inventory_state()` in `demo.sqlite3`.
+Transactions continue to be read from Sheets. On startup, empty inventory is seeded;
+existing inventory is compared against Sheets by row count and a SHA-256 checksum
+of sorted branch/SKU and stock values. Differences are logged with affected pairs,
+never overwritten. If the comparison cannot run, startup logs a warning and keeps
+the existing inventory.
+
+Run `python -m scripts.reset_demo` from the project root for an explicit demo reset.
+It asks for confirmation; `--yes` skips the prompt. The reset fetches and validates
+the sheet first, then clears orders, transfers, completed batches, any proposals
+and their foreign-key-dependent line tables, and replaces inventory in one SQLite
+transaction. Failures roll back all row changes. It prints deletion counts and the
+number of inventory rows loaded. No proposal tables are created by this command.
+The reusable function is `src.service.db.reset_demo()`; it does not prompt.
+Stop the app before resetting and start a new conversation afterward so retained
+chat context does not refer to the previous demo state. Google Sheets is read-only.
+
 `sheets.py` reads any tab as a DataFrame without business rules. `schema.py`
 defines canonical fields, aliases, and formats. `data.py` applies those rules
 after reading. Business tools should import the loaders from `data.py`.

@@ -1,6 +1,7 @@
 """Projected inventory balances for a specified forecast period."""
 
 import heapq
+from math import ceil, floor
 from typing import Literal
 
 import pandas as pd
@@ -114,6 +115,7 @@ def allocate_redistribution(
     Non-moving first, then slow-moving by highest days of cover, then other
     donors. Within each priority, use largest remaining surplus and branch name.
     Classification affects ordering only; physical donor limits still apply.
+    Transfer whole units: ceil the shortage, capped by floor of donor capacity.
     """
     recipient_pairs = len(filter_inventory(inventory, target_branch_id, product_id))
     classifications = {
@@ -170,7 +172,11 @@ def allocate_redistribution(
             priority, cover_rank, negative_surplus, donor_branch = heapq.heappop(available)
 
             surplus = -negative_surplus
-            quantity = min(surplus, remaining)
+            quantity = ceil(remaining)
+            if quantity > surplus:
+                quantity = floor(surplus)
+            if quantity == 0:
+                continue
 
             transfers.append(
                 {
@@ -187,11 +193,13 @@ def allocate_redistribution(
                     donor_status=classification.get("status", "other"),
                     donor_days_of_cover=classification.get("days_of_cover"),
                 )
+                if transfers[-1]["donor_status"] == "other":
+                    transfers[-1]["source_reason"] = f"فائض متاح: {floor(surplus)} وحدة"
 
             surplus -= quantity
-            remaining -= quantity
+            remaining = max(0.0, remaining - quantity)
 
-            if surplus > 0:
+            if surplus >= 1:
                 heapq.heappush(
                     available,
                     (priority, cover_rank, -surplus, donor_branch),

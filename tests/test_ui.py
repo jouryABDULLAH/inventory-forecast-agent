@@ -73,13 +73,23 @@ def test_dashboard_reads_seeded_state_without_fake_records(client):
     assert "Example row - not saved." in page
 
 
-def test_restart_preserves_inventory_without_reading_sheet(client, monkeypatch):
+def test_restart_warns_when_sheet_unavailable_and_preserves_inventory(client, monkeypatch, caplog):
     def no_sheet():
-        raise AssertionError("Seeded startup must not read inventory Sheets")
+        raise RuntimeError("Sheet unavailable")
 
     monkeypatch.setattr(ui, "load_inventory", no_sheet)
     with TestClient(ui.app) as restarted:
         assert restarted.get("/api/dashboard").json()["inventory"][0]["current_stock"] == 100
+    assert "comparison with Sheets failed" in caplog.text
+
+
+def test_restart_compares_sheet_without_overwriting_inventory(client, monkeypatch, caplog):
+    sheet = ui.db.get_inventory_state().assign(current_stock=999)
+    monkeypatch.setattr(ui, "load_inventory", lambda: sheet)
+    with TestClient(ui.app) as restarted:
+        assert restarted.get("/api/dashboard").json()["inventory"][0]["current_stock"] == 100
+    assert "Inventory differs from Sheets" in caplog.text
+    assert "Riyadh" in caplog.text
 
 
 @pytest.mark.parametrize("prompt", ["", "  ", "x" * 4001, None])

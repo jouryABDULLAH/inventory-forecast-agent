@@ -49,6 +49,15 @@ async def lifespan(app):
     if (await run_in_threadpool(db.get_inventory_state)).empty:
         inventory = await run_in_threadpool(load_inventory)
         await run_in_threadpool(db.seed_inventory_if_empty, inventory)
+    else:
+        try:
+            inventory = await run_in_threadpool(load_inventory)
+            await run_in_threadpool(db.compare_inventory, inventory)
+        except Exception:
+            logger.warning(
+                "Inventory comparison with Sheets failed; existing demo state preserved.",
+                exc_info=True,
+            )
     logger.info("Demo database initialized; existing inventory preserved")
     yield
     if TRACER_PROVIDER is not None:

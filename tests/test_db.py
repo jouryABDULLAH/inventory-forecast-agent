@@ -81,3 +81,131 @@ def test_agent_inventory_reads_sqlite(inventory, monkeypatch):
         pd.testing.assert_frame_equal(module.load_inventory(), db.get_inventory_state())
     rows = json.loads(inventory_tools.query_inventory.invoke({"branch_id": "Riyadh"}))
     assert rows[0]["current_stock"] == 100
+
+
+def test_comparison_ignores_order_dtype_and_extra_columns(inventory, caplog):
+    db.seed_inventory_if_empty(inventory)
+    sheet = inventory.iloc[::-1].astype({field: int for field in db.INVENTORY_FIELDS[2:]})
+    sheet = sheet.assign(product_name="Example", updated_at="ignored")
+    result = db.compare_inventory(sheet)
+    assert result["matches"]
+    assert result["db_checksum"] == result["sheet_checksum"]
+    assert result["mismatched_pairs"] == []
+    assert not caplog.records
+
+
+@pytest.mark.parametrize("field", db.INVENTORY_FIELDS[2:])
+def test_comparison_logs_changed_and_missing_pairs_without_writes(inventory, field, caplog):
+    db.seed_inventory_if_empty(inventory)
+    before = db.get_inventory_state()
+    sheet = inventory.copy()
+    sheet.loc[0, field] += 1
+    sheet.loc[1, "branch"] = "New branch"
+    result = db.compare_inventory(sheet)
+    assert not result["matches"]
+    assert result["mismatched_pairs"] == [("Jeddah", "X"), ("New branch", "X"), ("Riyadh", "X")]
+    assert "Existing demo state preserved" in caplog.text
+    assert "Riyadh" in caplog.text
+    pd.testing.assert_frame_equal(before, db.get_inventory_state())
+
+
+@pytest.fixture
+def reset_state(inventory, monkeypatch):
+    from src.service import data
+
+    db.seed_inventory_if_empty(inventory)
+    db.save_order_batch([{"branch": "Riyadh", "sku": "X", "quantity": 2}], batch_id="order-1")
+    db.execute_transfer_batch(
+        [{"sku": "X", "from_branch": "Riyadh", "to_branch": "Jeddah", "quantity": 3}],
+        batch_id="transfer-1",
+    )
+    with sqlite3.connect(db.DB_PATH) as conn:
+        conn.executescript("""
+            CREATE TABLE proposals (id INTEGER PRIMARY KEY, status TEXT);
+            CREATE TABLE proposal_lines (
+                id INTEGER PRIMARY KEY, proposal_id INTEGER REFERENCES proposals(id)
+            );
+            INSERT INTO proposals VALUES (1, 'executed');
+            INSERT INTO proposal_lines VALUES (1, 1);
+        """)
+    monkeypatch.setattr(data, "load_inventory", lambda: inventory)
+    return inventory
+
+
+def test_reset_clears_history_and_loads_sheet_atomically(reset_state):
+    result = db.reset_demo()
+    assert result == {
+        "rows_deleted": {
+            "inventory_state": 2,
+            "orders": 1,
+            "transfers": 1,
+            "completed_batches": 2,
+            "proposals": 1,
+            "proposal_lines": 1,
+        },
+        "inventory_rows_loaded": 2,
+    }
+    assert db.compare_inventory(reset_state)["matches"]
+    with sqlite3.connect(db.DB_PATH) as conn:
+        for table in result["rows_deleted"]:
+            if table != "inventory_state":
+                assert conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0
+
+
+@pytest.mark.parametrize("failure", ["load", "duplicate", "delete", "insert"])
+def test_reset_failure_preserves_every_table(reset_state, monkeypatch, failure):
+    from src.service import data
+
+    if failure == "load":
+
+        def fail():
+            raise RuntimeError("Sheet unavailable")
+
+        monkeypatch.setattr(data, "load_inventory", fail)
+    elif failure == "duplicate":
+        monkeypatch.setattr(data, "load_inventory", lambda: pd.concat([reset_state, reset_state]))
+    with sqlite3.connect(db.DB_PATH) as conn:
+        if failure in ("delete", "insert"):
+            operation = "DELETE ON orders" if failure == "delete" else "INSERT ON inventory_state"
+            conn.execute(
+                f"CREATE TRIGGER fail_reset BEFORE {operation} "
+                "BEGIN SELECT RAISE(ABORT, 'test failure'); END"
+            )
+        tables = [
+            "inventory_state",
+            "orders",
+            "transfers",
+            "completed_batches",
+            "proposals",
+            "proposal_lines",
+        ]
+        before = {table: conn.execute(f"SELECT * FROM {table}").fetchall() for table in tables}
+    with pytest.raises((RuntimeError, ValueError, sqlite3.IntegrityError)):
+        db.reset_demo()
+    with sqlite3.connect(db.DB_PATH) as conn:
+        assert {
+            table: conn.execute(f"SELECT * FROM {table}").fetchall() for table in tables
+        } == before
+
+
+@pytest.mark.parametrize(
+    "answer,flag,called",
+    [("", False, False), ("n", False, False), ("y", False, True), (None, True, True)],
+)
+def test_reset_command_confirmation(monkeypatch, capsys, answer, flag, called):
+    from unittest.mock import Mock
+
+    from scripts import reset_demo
+
+    monkeypatch.setattr("sys.argv", ["reset_demo", *(["--yes"] if flag else [])])
+    prompt = Mock(return_value=answer)
+    monkeypatch.setattr("builtins.input", prompt)
+    init = Mock()
+    reset = Mock(return_value={"rows_deleted": {"orders": 2}, "inventory_rows_loaded": 50})
+    monkeypatch.setattr(db, "init_db", init)
+    monkeypatch.setattr(db, "reset_demo", reset)
+    assert reset_demo.main() == 0
+    assert reset.called == init.called == called
+    assert prompt.called != flag
+    output = capsys.readouterr().out
+    assert ("50 rows loaded" if called else "cancelled") in output
