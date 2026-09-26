@@ -53,6 +53,13 @@ def test_partial_coverage_and_read_only(sources):
         "purchase_requests": [
             {"branch": "Riyadh", "product_name": None, "sku": "X", "purchase_quantity": 40}
         ],
+        "proposed_transfers": [
+            {
+                "sku": "X", "product_name": None,
+                "from_branch": "Qassim", "to_branch": "Riyadh", "quantity": 60,
+                "donor_status": "other", "donor_days_of_cover": None,
+            }
+        ],
     }
     for loader in loaders:
         loader.assert_called_once_with()
@@ -94,10 +101,22 @@ def test_missing_scope(sources, filters):
     assert result["matched_pairs"] == (0 if "product_id" in filters else 2)
 
 
-def test_forwards_period_and_filters_once(sources, monkeypatch):
-    spy = Mock(wraps=purchasing.stock_balance.recommend_redistribution)
-    monkeypatch.setattr(purchasing.stock_balance, "recommend_redistribution", spy)
-    invoke(
+def test_stages_match_composite_domain_result(sources, monkeypatch):
+    tx, inv, _ = sources
+    expected = purchasing.purchasing.propose_purchase_request(
+        purchasing.stock_balance.recommend_redistribution(
+            tx, inv, 1, target_branch_id="Riyadh", product_id="X",
+            start_date="2026-09-01", end_date="2026-09-01",
+            period_unit="months", month="February",
+        )
+    )
+    forecast = Mock(wraps=purchasing.expected_demand_for_pairs)
+    imbalance = Mock(wraps=purchasing.stock_balance.calculate_stock_imbalances)
+    allocation = Mock(wraps=purchasing.stock_balance.allocate_redistribution)
+    monkeypatch.setattr(purchasing, "expected_demand_for_pairs", forecast)
+    monkeypatch.setattr(purchasing.stock_balance, "calculate_stock_imbalances", imbalance)
+    monkeypatch.setattr(purchasing.stock_balance, "allocate_redistribution", allocation)
+    result = invoke(
         target_branch_id="Riyadh",
         product_id="X",
         start_date="2026-09-01",
@@ -105,15 +124,11 @@ def test_forwards_period_and_filters_once(sources, monkeypatch):
         period_unit="months",
         month="February",
     )
-    assert spy.call_count == 1
-    assert spy.call_args.kwargs == {
-        "target_branch_id": "Riyadh",
-        "product_id": "X",
-        "start_date": "2026-09-01",
-        "end_date": "2026-09-01",
-        "period_unit": "months",
-        "month": "February",
-    }
+    assert {key: result[key] for key in expected} == expected
+    assert forecast.call_count == imbalance.call_count == allocation.call_count == 1
+    assert forecast.call_args.args[2:] == (28, "2026-09-01", "2026-09-01")
+    assert imbalance.call_args.kwargs["product_id"] == "X"
+    assert allocation.call_args.kwargs["target_branch_id"] == "Riyadh"
 
 
 def test_duplicates_are_tool_errors(sources):
@@ -121,6 +136,77 @@ def test_duplicates_are_tool_errors(sources):
     loaders[1].return_value = pd.concat([inv, inv])
     with pytest.raises(ToolException, match="Duplicate"):
         invoke()
+
+
+@pytest.mark.parametrize("recipient_demand,remaining", [(500, 0), (1000, 173)])
+def test_slow_moving_priority_preserves_capacity_and_purchase_totals(
+    monkeypatch, recipient_demand, remaining
+):
+    # Z has no sales history; B covers 100 days; A covers 90; C covers 50.
+    # Higher cover outranks larger capacity: B offers 99, A offers 178.
+    tx = pd.DataFrame(
+        [("B", "X", 1), ("A", "X", 2), ("C", "X", 10), ("R", "X", recipient_demand)],
+        columns=["branch", "sku", "quantity"],
+    )
+    tx["datetime"] = pd.Timestamp("2026-09-01", tz="UTC")
+    inv = pd.DataFrame(
+        [("Z", "X", 20, 0, 200), ("B", "X", 120, 20, 100),
+         ("A", "X", 180, 0, 0), ("C", "X", 500, 0, 0),
+         ("R", "X", 0, 0, 40), ("Z", "Y", 10000, 0, 0)],
+        columns=["branch", "sku", "current_stock", "reserved_qty", "incoming_qty"],
+    )
+    original_tx, original_inv = tx.copy(deep=True), inv.copy(deep=True)
+    history, stock = Mock(return_value=tx), Mock(return_value=inv)
+    monkeypatch.setattr(purchasing, "load_transactions", history)
+    monkeypatch.setattr(purchasing, "load_inventory", stock)
+    baseline = purchasing.purchasing.propose_purchase_request(
+        purchasing.stock_balance.recommend_redistribution(tx, inv, 1, target_branch_id="R")
+    )
+    result = invoke(target_branch_id="R")
+    moves = result["proposed_transfers"]
+    assert [row["from_branch"] for row in moves] == ["Z", "B", "A", "C"]
+    assert [row["donor_status"] for row in moves] == [
+        "non_moving", "slow_moving", "slow_moving", "other"
+    ]
+    assert [row["donor_days_of_cover"] for row in moves] == [None, 100, 90, None]
+    assert [row["quantity"] for row in moves] == [20, 99, 178, 490 if remaining else 163]
+    assert all(row["sku"] == "X" and row["to_branch"] == "R" for row in moves)
+    assert sum(row["quantity"] for row in moves) + remaining == recipient_demand - 40
+    assert result["purchase_requests"] == baseline["purchase_requests"]
+    assert result["purchase_required"] == bool(remaining)
+    history.assert_called_once_with()
+    stock.assert_called_once_with()
+    pd.testing.assert_frame_equal(tx, original_tx)
+    pd.testing.assert_frame_equal(inv, original_inv)
+    history.return_value, stock.return_value = tx.iloc[::-1], inv.iloc[::-1]
+    assert invoke(target_branch_id="R") == result
+
+
+def test_ranked_donors_reorder_remaining_capacity_and_break_ties(monkeypatch):
+    tx = pd.DataFrame({"branch": ["R", "S"], "sku": ["X", "X"], "quantity": [40, 40]})
+    tx["datetime"] = pd.Timestamp("2026-09-01", tz="UTC")
+    inv = pd.DataFrame(
+        [("B", "X", 60, 0, 0), ("A", "X", 60, 0, 0),
+         ("R", "X", 0, 0, 0), ("S", "X", 0, 0, 0)],
+        columns=["branch", "sku", "current_stock", "reserved_qty", "incoming_qty"],
+    )
+    monkeypatch.setattr(purchasing, "load_transactions", lambda: tx)
+    monkeypatch.setattr(purchasing, "load_inventory", lambda: inv)
+    moves = invoke()["proposed_transfers"]
+    assert [(m["from_branch"], m["to_branch"], m["quantity"]) for m in moves] == [
+        ("A", "R", 40), ("B", "S", 40)
+    ]
+
+
+def test_slow_moving_status_does_not_make_incoming_transferable(sources):
+    tx, inv, _ = sources
+    tx["quantity"] = [1, 1]
+    inv["current_stock"] = [0, 80]
+    inv["incoming_qty"] = [0, 100]
+    # Qassim covers 80 days, but its current stock cannot cover the 100-day horizon.
+    result = invoke(forecast_period=100, target_branch_id="Riyadh")
+    assert result["proposed_transfers"] == []
+    assert result["purchase_requests"][0]["purchase_quantity"] == 100
 
 
 @pytest.mark.parametrize("args", [{}, {"forecast_period": 0}, {"forecast_period": 1.5}])

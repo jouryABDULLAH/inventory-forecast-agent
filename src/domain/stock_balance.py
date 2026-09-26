@@ -11,7 +11,7 @@ from src.domain.inventory import filter_inventory
 EPS = 1e-6
 
 
-def _reject_duplicate_inventory(inventory: pd.DataFrame) -> None:
+def validate_inventory_pairs(inventory: pd.DataFrame) -> None:
     """Reject repeated (branch, sku) stock rows naming the offending pairs."""
     duplicates = inventory.loc[inventory.duplicated(["branch", "sku"], keep=False)]
     if not duplicates.empty:
@@ -30,7 +30,7 @@ def calculate_stock_imbalances(
     if type(forecast_horizon_days) is not int or forecast_horizon_days <= 0:
         raise ValueError("forecast_horizon_days must be a positive integer.")
 
-    _reject_duplicate_inventory(inventory)
+    validate_inventory_pairs(inventory)
 
     stock = filter_inventory(inventory, branch_id, product_id)
 
@@ -106,9 +106,19 @@ def allocate_redistribution(
     inventory: pd.DataFrame,
     target_branch_id: str | None = None,
     product_id: str | None = None,
+    *,
+    slow_moving_items: list[dict] | None = None,
 ) -> dict:
-    """Allocate same-SKU surpluses from an existing imbalance assessment."""
+    """Allocate surpluses, optionally prioritizing historical slow-moving status.
+
+    Non-moving first, then slow-moving by highest days of cover, then other
+    donors. Within each priority, use largest remaining surplus and branch name.
+    Classification affects ordering only; physical donor limits still apply.
+    """
     recipient_pairs = len(filter_inventory(inventory, target_branch_id, product_id))
+    classifications = {
+        (row["branch"], row["sku"]): row for row in slow_moving_items or []
+    }
 
     donors = {}
     deficits = []
@@ -127,9 +137,13 @@ def allocate_redistribution(
             transferable = min(row["imbalance_units"], max(0.0, physical_surplus))
             if transferable <= 0:
                 continue
+            classification = classifications.get((row["branch"], row["sku"]), {})
+            status = classification.get("status")
+            priority = {"non_moving": 0, "slow_moving": 1}.get(status, 2)
+            cover_rank = -classification["days_of_cover"] if status == "slow_moving" else 0
             heapq.heappush(
                 donors.setdefault(row["sku"], []),
-                (-transferable, row["branch"]),
+                (priority, cover_rank, -transferable, row["branch"]),
             )
 
         elif row["status"] == "deficit" and (
@@ -153,7 +167,7 @@ def allocate_redistribution(
         available = donors.get(recipient["sku"], [])
 
         while remaining > 0 and available:
-            negative_surplus, donor_branch = heapq.heappop(available)
+            priority, cover_rank, negative_surplus, donor_branch = heapq.heappop(available)
 
             surplus = -negative_surplus
             quantity = min(surplus, remaining)
@@ -167,6 +181,12 @@ def allocate_redistribution(
                     "quantity": quantity,
                 }
             )
+            if slow_moving_items is not None:
+                classification = classifications.get((donor_branch, recipient["sku"]), {})
+                transfers[-1].update(
+                    donor_status=classification.get("status", "other"),
+                    donor_days_of_cover=classification.get("days_of_cover"),
+                )
 
             surplus -= quantity
             remaining -= quantity
@@ -174,7 +194,7 @@ def allocate_redistribution(
             if surplus > 0:
                 heapq.heappush(
                     available,
-                    (-surplus, donor_branch),
+                    (priority, cover_rank, -surplus, donor_branch),
                 )
 
         if remaining >= EPS:
@@ -243,7 +263,7 @@ def find_stock_imbalances(
     if type(forecast_period) is not int or forecast_period <= 0:
         raise ValueError("forecast_period must be a positive integer.")
 
-    _reject_duplicate_inventory(inventory)
+    validate_inventory_pairs(inventory)
 
     days = coverage_days(
         forecast_period,
