@@ -231,13 +231,13 @@ def test_fractional_deficit_rounded_only_before_order_approval(seeded):
     graph = workflow.build_inventory_operations_graph(checkpointer=InMemorySaver())
     config = {"configurable": {"thread_id": "round-order"}}
     paused = graph.invoke({"forecast_period": 1, "target_branch_id": "B"}, config)
-    assert paused["__interrupt__"][0].value["transfers"][0]["quantity"] == pytest.approx(16.43)
+    assert paused["__interrupt__"][0].value["transfers"][0]["quantity"] == 16
     paused = graph.invoke(Command(resume="approved"), config)
-    assert paused["remaining_deficits"][0]["remaining_deficit_units"] == pytest.approx(83.57)
+    assert paused["remaining_deficits"][0]["remaining_deficit_units"] == 84
     assert paused["__interrupt__"][0].value["orders"][0]["quantity"] == 84
     assert db.get_orders() == []
     result = graph.invoke(Command(resume="approved"), config)["result"]
-    assert result["remaining_deficits"][0]["remaining_deficit_units"] == pytest.approx(83.57)
+    assert result["remaining_deficits"][0]["remaining_deficit_units"] == 84
     assert result["saved_orders"][0]["quantity"] == db.get_orders()[0]["quantity"] == 84
 
 

@@ -58,6 +58,7 @@ def test_partial_coverage_and_read_only(sources):
                 "product": None, "sku": "X",
                 "from_branch": "Qassim", "to_branch": "Riyadh", "quantity": 60,
                 "donor_status": "other",
+                "source_reason": "فائض متاح: 60 وحدة",
             }
         ],
         "purchase_orders": [

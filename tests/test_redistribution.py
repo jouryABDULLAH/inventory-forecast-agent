@@ -184,8 +184,46 @@ def test_ties_and_largest_remaining_donor_are_deterministic():
 def test_fractional_quantities_and_capacity_conservation():
     tx, inv = frames([("A", "X", 10.25), ("B", "X", 5.5), ("C", "X", -20.5)])
     result = domain.recommend_redistribution(tx, inv, 1)
-    assert [t["quantity"] for t in result["transfers"]] == [10.25, 5.5]
-    assert result["remaining_deficits"][0]["remaining_deficit_units"] == 4.75
+    assert [t["quantity"] for t in result["transfers"]] == [10, 5]
+    assert result["remaining_deficits"][0]["remaining_deficit_units"] == 5.5
+
+
+@pytest.mark.parametrize(
+    "capacities,shortage,quantities,residual,purchase",
+    [([10.8], 2.4, [3], 0, 0), ([2.8], 2.4, [2], 0.4, 1),
+     ([0.8], 2.4, [], 2.4, 3), ([2.8, 1.8], 4.4, [2, 1], 1.4, 2)],
+)
+def test_whole_transfers_drive_residual_and_purchases(
+    capacities, shortage, quantities, residual, purchase
+):
+    from src.domain.purchasing import propose_purchase_request
+
+    tx, inv = frames([(f"D{i}", "X", cap) for i, cap in enumerate(capacities)]
+                     + [("R", "X", -shortage)])
+    before = inv.copy(deep=True)
+    result = domain.recommend_redistribution(tx, inv, 1)
+    assert [row["quantity"] for row in result["transfers"]] == quantities
+    assert all(isinstance(row["quantity"], int) and row["quantity"] > 0
+               for row in result["transfers"])
+    for row in result["transfers"]:
+        assert row["quantity"] <= capacities[int(row["from_branch"][1:])]
+    remaining = sum(row["remaining_deficit_units"] for row in result["remaining_deficits"])
+    assert remaining == pytest.approx(residual)
+    assert sum(row["purchase_quantity"] for row in
+               propose_purchase_request(result)["purchase_requests"]) == purchase
+    pd.testing.assert_frame_equal(inv, before)
+
+
+def test_source_reason_uses_remaining_capacity_before_each_transfer():
+    tx, inv = frames([("D", "X", 10.8), ("R", "X", -4.4), ("S", "X", -3.4)])
+    result = domain.allocate_redistribution(
+        domain.find_stock_imbalances(tx, inv, 1), inv, slow_moving_items=[]
+    )
+    assert [row["quantity"] for row in result["transfers"]] == [5, 4]
+    assert [row["source_reason"] for row in result["transfers"]] == [
+        "فائض متاح: 10 وحدة", "فائض متاح: 5 وحدة"
+    ]
+    assert result["remaining_deficits"] == []
 
 
 def test_domain_reuses_imbalance_once_with_all_donors(monkeypatch):
