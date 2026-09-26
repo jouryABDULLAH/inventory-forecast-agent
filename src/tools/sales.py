@@ -10,6 +10,7 @@ from src.domain import inventory, sales
 from src.domain.products import product_names_by_sku
 from src.service.data import load_transactions
 from src.service.db import get_inventory_state as load_inventory
+from src.tools._progress import report_progress
 
 
 @tool()
@@ -23,7 +24,7 @@ def get_sales_breakdown(
     top_n: Annotated[int, Field(strict=True, gt=0)] | None = None,
 ) -> str:
     """Compare or rank sales by branch or product (SKU), highest metric first.
-
+    
     Missing dates use full dataset bounds before filters; dates are inclusive UTC
     YYYY-MM-DD. Units and SAR revenue include negative returns.
     Transactions are distinct IDs per group and are not additive across products.
@@ -32,6 +33,7 @@ def get_sales_breakdown(
     Product names use the alphabetically first label per SKU. Only compact aggregated rows return.
     """
     try:
+        report_progress("جارٍ مقارنة المبيعات وترتيبها…")
         result = sales.sales_breakdown(
             load_transactions(),
             group_by,
@@ -66,7 +68,7 @@ def get_sales_summary(
     product_id: str | None = None,
 ) -> str:
     """Summarize sales over inclusive YYYY-MM-DD UTC dates, optionally by branch/SKU.
-
+    
     Missing dates use full dataset bounds before filters; the returned start_date and
     end_date report the window used.
     Returns JSON text with distinct transaction, branch and product counts, net units, SAR revenue,
@@ -74,6 +76,7 @@ def get_sales_summary(
     includes only complete Sunday-Saturday weeks (null if none). Negative quantities
     count as returns. Assumes source coverage of the requested period and SAR prices.
     """
+    report_progress("جارٍ تلخيص المبيعات…")
     result, _, _, _ = _calculate(sales.summarize_sales, start_date, end_date, branch_id, product_id)
     return json.dumps(result, ensure_ascii=False)
 
@@ -95,6 +98,7 @@ def query_sales(
     Returns a JSON-encoded list; empty selections return "[]".
     """
     # sales by branch/product/date
+    report_progress("جارٍ البحث في سجلات المبيعات…")
     result, _, _, _ = _calculate(sales.filter_sales, start_date, end_date, branch_id, product_id)
     return result.to_json(
         orient="records", date_format="iso", double_precision=15, force_ascii=False
@@ -109,7 +113,7 @@ def calculate_daily_units_average(
     product_id: str | None = None,
 ) -> str:
     """Calculate average net units sold per UTC day over inclusive YYYY-MM-DD dates.
-
+    
     Missing dates use full dataset bounds before filters; the returned start_date and
     end_date report the window used.
     Includes zero-sales days and returns zero for no matches. Omitted filters
@@ -117,6 +121,7 @@ def calculate_daily_units_average(
     Returns a JSON-encoded object.
     """
     # average daily sales
+    report_progress("جارٍ حساب متوسط المبيعات اليومي…")
     average, start_date, end_date, product_name = _calculate(
         sales.calculate_daily_units_average, start_date, end_date, branch_id, product_id
     )
@@ -140,7 +145,7 @@ def calculate_weekly_units_average(
 ) -> str:
     """
     Calculate average net units sold across complete weeks in a UTC date range.
-
+    
     Missing dates use full dataset bounds before filters; the returned start_date and
     end_date report the window used.
     Excludes partial edge weeks and includes complete zero-sales weeks. The range
@@ -148,6 +153,7 @@ def calculate_weekly_units_average(
     Returns a JSON-encoded object.
     """
     # average weekly sales
+    report_progress("جارٍ حساب متوسط المبيعات للأسابيع الكاملة…")
     average, start_date, end_date, product_name = _calculate(
         sales.calculate_weekly_units_average, start_date, end_date, branch_id, product_id
     )
@@ -171,7 +177,7 @@ def find_slow_moving_items(
     end_date: str | None = None,
 ) -> str:
     """Find slow-moving inventory based on historical sales; default threshold is 60 days.
-
+    
     Available stock is current minus reserved; incoming_qty is excluded from days
     of cover. Positive stock with zero average sales is included as non_moving
     with null days_of_cover. Otherwise coverage must strictly exceed threshold_days.
@@ -186,6 +192,7 @@ def find_slow_moving_items(
     by descending days of cover, with branch/SKU tie-breakers.
     """
     try:
+        report_progress("جارٍ تحديد الأصناف الراكدة وبطيئة الحركة…")
         result = inventory.find_slow_moving_items(
             load_transactions(),
             load_inventory(),

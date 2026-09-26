@@ -8,6 +8,7 @@ from pydantic import Field
 
 from src.domain import forecasting
 from src.service.data import load_transactions
+from src.tools._progress import report_progress
 
 
 @tool()
@@ -21,7 +22,7 @@ def forecast_demand(
     month: str | None = None,
 ) -> str:
     """Estimate unit demand from historical daily net sales and a required future horizon.
-
+    
     Omit both identifiers for all recorded branch/SKU pairs; branch only returns
     all recorded products there, product only returns its recorded branches, and
     both identifiers select one pair. Pairs come from the full transaction history
@@ -46,6 +47,7 @@ def forecast_demand(
     """
     # expected need for a product/branch over the coverage period
     try:
+        report_progress("جارٍ تقدير الطلب المتوقع…")
         result = forecasting.forecast_demand(
             transactions=load_transactions(),
             target_coverage_period=target_coverage_period,

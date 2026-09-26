@@ -5,6 +5,7 @@ import json
 from langchain_core.tools import ToolException, tool
 
 from src.service import gmail
+from src.tools._progress import report_progress
 
 
 @tool()
@@ -20,6 +21,7 @@ def send_email(recipient_email: str, subject: str, content: str) -> str:
     """
     # sends any result when requested
     try:
+        report_progress("جارٍ تجهيز البريد وإرساله…")
         result = gmail.send_email(recipient_email, subject, content)
         return json.dumps(result, ensure_ascii=False)
     except gmail.EmailSendError as exc:

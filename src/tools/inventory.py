@@ -7,6 +7,7 @@ from langchain_core.tools import ToolException, tool
 from src.domain import inventory
 from src.service.data import load_transactions
 from src.service.db import get_inventory_state as load_inventory
+from src.tools._progress import report_progress
 
 
 @tool()
@@ -17,7 +18,7 @@ def calculate_stock_coverage(
     end_date: str | None = None,
 ) -> str:
     """Calculate coverage days for current stock; answering "How many days will this stock last?".
-
+    
     Omit product_id to return a list for all inventory SKUs in the branch, sorted
     by SKU (empty list if no inventory matches). A specified SKU returns one object.
     The result is returned as JSON text.
@@ -26,6 +27,7 @@ def calculate_stock_coverage(
     coverage. Assumes historical data coverage; incoming arrival dates are not modeled.
     """
     try:
+        report_progress("جارٍ حساب مدة تغطية المخزون…")
         result = inventory.calculate_stock_coverage(
             load_transactions(), load_inventory(), branch_id, product_id, start_date, end_date
         )
@@ -48,6 +50,7 @@ def query_inventory(
     """
 
     try:
+        report_progress("جارٍ جلب بيانات المخزون…")
         result = inventory.filter_inventory(load_inventory(), branch_id, product_id).to_dict(
             orient="records"
         )

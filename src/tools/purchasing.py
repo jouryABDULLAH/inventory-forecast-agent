@@ -12,6 +12,7 @@ from src.domain.inventory import filter_inventory, find_slow_moving_items
 from src.domain.sales import resolve_dates
 from src.service.data import load_transactions
 from src.service.db import get_inventory_state as load_inventory
+from src.tools._progress import report_progress
 
 
 @tool()
@@ -60,9 +61,11 @@ def propose_purchase_request(
     """
     try:
         # 1. Load each source once.
+        report_progress("1. جارٍ تحميل بيانات المبيعات والمخزون…")
         transactions, inventory = load_transactions(), load_inventory()
 
         # 2. Prepare all branches for the requested SKU; donors remain in scope.
+        report_progress("2. جارٍ تحديد المنتجات والفروع وفترة التحليل…")
         stock_balance.validate_inventory_pairs(inventory)
         horizon_days = coverage_days(forecast_period, period_unit, month)
         stock = filter_inventory(inventory, product_id=product_id)
@@ -70,27 +73,32 @@ def propose_purchase_request(
             start_date, end_date = resolve_dates(transactions, start_date, end_date)
 
         # 3. Forecast demand for every eligible inventory pair.
+        report_progress("3. جارٍ تقدير الطلب المتوقع بناءً على المبيعات السابقة…")
         demand = expected_demand_for_pairs(
             transactions, stock[["branch", "sku"]], horizon_days, start_date, end_date
         )
 
         # 4. Assess projected stock / Calculate stock
+        report_progress("4. جارٍ حساب العجز والفائض مع مراعاة المخزون المتاح والوارد…")
         assessment = stock_balance.calculate_stock_imbalances(
             inventory, demand, horizon_days, product_id=product_id
         )
 
         # 5. Classify inventory across all donor branches using the same history.
+        report_progress("5. جارٍ تحديد الأصناف الراكدة وبطيئة الحركة لإعطائها أولوية في إعادة التوزيع…")
         slow_moving = find_slow_moving_items(
             transactions, stock, start_date=start_date, end_date=end_date
         )
 
         # 6. Allocate physical donor stock using slow-moving priority.
+        report_progress("6. جارٍ اقتراح تحويل المخزون الفائض بين الفروع لتغطية العجز…")
         redistribution = stock_balance.allocate_redistribution(
             assessment, inventory, target_branch_id=target_branch_id, product_id=product_id,
             slow_moving_items=slow_moving["items"],
         ) # -> Transfer proposal 
 
         # 7. Propose purchases for residual deficits; round only final order units.
+        report_progress("7. جارٍ إعداد مقترح الشراء للعجز المتبقي وتقريب الكميات إلى العدد الصحيح الأعلى…")
         # Remaining deficit units are rounded up with math.ceil: 37.6 -> 38.
         result = purchasing.propose_purchase_request(redistribution)
         result["proposed_transfers"] = redistribution["transfers"]

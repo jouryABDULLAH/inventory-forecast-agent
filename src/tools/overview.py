@@ -7,12 +7,12 @@ from langchain_core.tools import ToolException, tool
 from src.domain.overview import summarize_inventory, summarize_transactions
 from src.service.data import load_transactions
 from src.service.db import get_inventory_state as load_inventory
+from src.tools._progress import report_progress
 
 
 @tool()
 def get_data_overview() -> str:
     """Provides dataset metadata: available dates, branches, products/SKUs, fields, counts.
-
     Describes transactions and inventory without returning individual rows.
 
     Use to explore the data and to answer questions about what data is available. 
@@ -23,6 +23,7 @@ def get_data_overview() -> str:
     Returns a JSON-encoded object.
     """
     try:
+        report_progress("جارٍ استعراض البيانات المتاحة…")
         result = {
             "transactions": summarize_transactions(load_transactions()),
             "inventory": summarize_inventory(load_inventory()),

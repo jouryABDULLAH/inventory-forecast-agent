@@ -58,6 +58,11 @@
   .assistant h1, .assistant h2, .assistant h3 {line-height: 1.4; margin: 16px 0 8px;}
   .user {margin-left: auto; width: fit-content; max-width: 85%; background: var(--ice); color: var(--ink); border-radius: 18px 18px 4px 18px; padding: 14px 20px;}
   .assistant {padding: 10px 0;}
+  .progress {margin: 0 0 12px; font-size: 13px; opacity: .8;}
+  .progress summary {cursor: pointer;}
+  .progress ul {padding-inline-start: 20px; margin-bottom: 0;}
+  .progress-current {font-size: 13px; margin-bottom: 12px; animation: pulse 1.5s ease-in-out infinite;}
+  @keyframes pulse {0%, 100% {opacity: .5;} 50% {opacity: 1;}}
   .composer {position: fixed; bottom: 0; left: 0; right: 0; padding: 28px 24px 18px; background: linear-gradient(transparent, var(--ink) 20%);}
   form {display: flex; align-items: flex-end; gap: 12px; max-width: 802px; margin: auto; padding: 14px; border: 1px solid #27404b66; border-radius: 18px; background: var(--ink); box-shadow: 0 8px 30px #0002;}
   textarea {flex: 1; min-width: 0; resize: none; border: 0; background: transparent; color: var(--ice); padding: 9px; line-height: 1.5;}
@@ -189,8 +194,15 @@ async function loadOrders() {
     $('orders-status').textContent = '';
   } catch (error) {$('orders-status').textContent = error.message;}
 }
-function message(role, text, html = null) {
-  const item = document.createElement('article');
+function message(role, text, html = null, existing = null) {
+  const item = existing ?? document.createElement('article');
+  item.copyText = text;
+  if (existing) {
+    const body = item.querySelector('.body');
+    if (html !== null) body.innerHTML = html; else body.textContent = text;
+    item.querySelector('.copy').hidden = !text;
+    return item;
+  }
   item.className = `message ${role}`;
   const label = document.createElement('small'), body = document.createElement('div');
   label.textContent = role === 'user' ? 'YOU' : 'ASSISTANT'; body.className = 'body';
@@ -198,10 +210,11 @@ function message(role, text, html = null) {
   else body.textContent = text;
   const heading = document.createElement('div'), copy = document.createElement('button');
   heading.className = 'message-heading'; copy.className = 'copy'; copy.type = 'button';
+  copy.hidden = !text;
   copy.textContent = 'Copy'; copy.setAttribute('aria-label', `Copy ${role === 'user' ? 'your' : 'assistant'} message`);
   copy.onclick = async () => {
     try {
-      await navigator.clipboard.writeText(text);
+      await navigator.clipboard.writeText(item.copyText);
       copy.textContent = 'Copied'; $('copy-status').textContent = 'Message copied.';
     } catch {
       copy.textContent = 'Retry'; $('copy-status').textContent = 'Could not copy. Select the message text to copy manually.';
@@ -216,16 +229,61 @@ function pending(value) {
   document.querySelectorAll('#reset, .suggestion, .send, #prompt').forEach(el => el.disabled = value);
 }
 async function request(body) {
+  body = {...body, stream: !body.reset};
   const response = await fetch('/api/chat', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
-  const data = await response.json();
-  if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Please check your message and try again.');
-  return data;
+  if (!response.ok) {
+    const data = await response.json();
+    throw new Error(typeof data.detail === 'string' ? data.detail : 'Please check your message and try again.');
+  }
+  if (!body.stream) return response.json();
+  const reader = response.body.getReader(), decoder = new TextDecoder();
+  let buffer = '', result, assistant, current, progress, summary, list;
+  try {
+    while (true) {
+      const {value, done} = await reader.read();
+      buffer += decoder.decode(value, {stream: !done});
+      const lines = buffer.split('\n'); buffer = lines.pop();
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        const event = JSON.parse(line);
+        if (event.type === 'session') session = event.data.session_id;
+        if (event.type === 'error') throw new Error(event.data);
+        if (event.type === 'result') result = event.data;
+        if (event.type === 'progress') {
+          if (!progress) {
+            assistant = message('assistant', '');
+            current = document.createElement('div'); current.className = 'progress-current'; current.setAttribute('role', 'status');
+            progress = document.createElement('details'); progress.className = 'progress'; progress.hidden = true;
+            summary = document.createElement('summary');
+            list = document.createElement('ul');
+            progress.append(summary, list);
+            assistant.insertBefore(current, assistant.querySelector('.body'));
+            assistant.insertBefore(progress, assistant.querySelector('.body'));
+          }
+          const step = document.createElement('li');
+          step.textContent = typeof event.data === 'string' ? event.data : JSON.stringify(event.data);
+          list.append(step); current.textContent = step.textContent; $('status').textContent = '';
+          if (!$('chat-panel').hidden) current.scrollIntoView({block: 'end'});
+        }
+      }
+      if (done) break;
+    }
+    if (!result) throw new Error('The response was interrupted. Check server logs before retrying.');
+    if (summary) {
+      current.remove(); progress.hidden = false; summary.textContent = `View ${list.children.length} progress updates`;
+      result.messageElement = assistant;
+    }
+    return result;
+  } catch (error) {
+    if (summary) {current.remove(); progress.hidden = false; summary.textContent = 'Stopped before completion — view steps';}
+    throw error;
+  } finally {await reader.cancel(); reader.releaseLock();}
 }
 function handle(data) {
   session = data.session_id; $('status').textContent = '';
   const active = tabs.find(name => name !== 'chat' && !$(name + '-panel').hidden); if (active) selectTab(active);
-  if (!data.interrupt) {message('assistant', data.reply, data.reply_html); return;}
-  const item = message('assistant', data.interrupt.message);
+  if (!data.interrupt) {message('assistant', data.reply, data.reply_html, data.messageElement); return;}
+  const item = message('assistant', data.interrupt.message, null, data.messageElement);
   const details = document.createElement('pre'), actions = document.createElement('div');
   details.textContent = JSON.stringify(data.interrupt.transfers ?? data.interrupt.orders, null, 2);
   actions.className = 'approval';

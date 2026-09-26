@@ -1,5 +1,6 @@
 """API behavior without provider calls or trace export."""
 
+import json
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 from types import SimpleNamespace
@@ -127,7 +128,8 @@ def test_separate_chats_do_not_wait_for_each_other(client, monkeypatch):
         assert slow.result(timeout=3).status_code == 200
 
 
-def test_approval_sequence_and_retry(client, monkeypatch):
+@pytest.mark.parametrize("stream", [False, True])
+def test_approval_sequence_and_retry(client, monkeypatch, stream):
     from langchain_core.messages import AIMessage
     from langgraph.checkpoint.memory import InMemorySaver
     from langgraph.graph import END, START, MessagesState, StateGraph
@@ -163,11 +165,19 @@ def test_approval_sequence_and_retry(client, monkeypatch):
         builder.add_edge(source, target)
     graph = builder.compile(checkpointer=InMemorySaver())
     monkeypatch.setattr(ui, "get_agent", lambda: graph)
-    first = client.post("/api/chat", json={"prompt": "Run operations"}).json()
+
+    def unpack(response):
+        if not stream:
+            return response.json()
+        events = [json.loads(line) for line in response.text.splitlines()]
+        return events[-1]["data"]
+
+    first = unpack(client.post("/api/chat", json={"prompt": "Run operations", "stream": stream}))
     decision = {
         "session_id": first["session_id"],
         "interrupt_id": first["interrupt_id"],
         "decision": "approved",
+        "stream": stream,
     }
     assert (
         client.post(
@@ -175,13 +185,17 @@ def test_approval_sequence_and_retry(client, monkeypatch):
         ).status_code
         == 409
     )
-    assert client.post("/api/chat", json=decision).status_code == 500
-    second = client.post("/api/chat", json=decision).json()
+    failed = client.post("/api/chat", json=decision)
+    if stream:
+        assert json.loads(failed.text.splitlines()[-1])["type"] == "error"
+    else:
+        assert failed.status_code == 500
+    second = unpack(client.post("/api/chat", json=decision))
     assert second["interrupt"]["message"] == "Review orders"
     assert second["interrupt_id"] != first["interrupt_id"]
     assert client.post("/api/chat", json=decision).status_code == 409
     decision.update(interrupt_id=second["interrupt_id"], decision="rejected")
-    assert client.post("/api/chat", json=decision).json()["reply"] == "Completed."
+    assert unpack(client.post("/api/chat", json=decision))["reply"] == "Completed."
     assert client.post("/api/chat", json=decision).status_code == 409
     assert calls == ["approved", "failed"]
 
@@ -192,3 +206,62 @@ def test_invalid_approval_and_orders_endpoint(client):
     assert client.get("/api/orders").json() == []
     ui.db.save_order_batch([{"branch": "Riyadh", "sku": "X", "quantity": 3}])
     assert client.get("/api/orders").json()[0]["quantity"] == 3
+
+
+@pytest.mark.parametrize("tool_name", ["propose_purchase_request", "query_inventory"])
+def test_tool_progress_streams_through_nested_agent(client, monkeypatch, tool_name):
+    import pandas as pd
+    from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
+    from langchain_core.messages import AIMessage
+    from langgraph.checkpoint.memory import InMemorySaver
+
+    from src.config import Settings
+    from src.graph import build_graph
+    from src.tools import inventory, purchasing
+
+    class Model(FakeMessagesListChatModel):
+        def bind_tools(self, tools, **kwargs):
+            return self
+
+    tx = pd.DataFrame(
+        {
+            "branch": ["Riyadh"],
+            "sku": ["X"],
+            "quantity": [100.0],
+            "datetime": pd.to_datetime(["2026-09-01"], utc=True),
+        }
+    )
+    monkeypatch.setattr(purchasing, "load_transactions", lambda: tx)
+    tool = (
+        purchasing.propose_purchase_request
+        if tool_name == "propose_purchase_request"
+        else inventory.query_inventory
+    )
+    args = (
+        {"forecast_period": 1}
+        if tool_name == "propose_purchase_request"
+        else {"branch_id": "Riyadh"}
+    )
+    graph = build_graph(
+        model=Model(
+            responses=[
+                AIMessage(content="", tool_calls=[{"name": tool_name, "args": args, "id": "p1"}]),
+                AIMessage(content="**Proposal ready**"),
+            ]
+        ),
+        tools=[tool],
+        settings=Settings(_env_file=None),
+        checkpointer=InMemorySaver(),
+    )
+    monkeypatch.setattr(ui, "get_agent", lambda: graph)
+    response = client.post("/api/chat", json={"prompt": "Propose purchases", "stream": True})
+    assert response.headers["content-type"].startswith("application/x-ndjson")
+    events = [json.loads(line) for line in response.text.splitlines()]
+    count = 7 if tool_name == "propose_purchase_request" else 1
+    assert [event["type"] for event in events] == ["session", *(["progress"] * count), "result"]
+    if count == 7:
+        assert [event["data"][0] for event in events[1:-1]] == list("1234567")
+    else:
+        assert events[1]["data"] == "جارٍ جلب بيانات المخزون…"
+    assert events[-1]["data"]["reply_html"] == "<p><strong>Proposal ready</strong></p>\n"
+    assert not ui.SESSIONS[events[0]["data"]["session_id"]]["busy"]

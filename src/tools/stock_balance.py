@@ -9,6 +9,7 @@ from pydantic import Field
 from src.domain import stock_balance
 from src.service.data import load_transactions
 from src.service.db import get_inventory_state as load_inventory
+from src.tools._progress import report_progress
 
 
 @tool()
@@ -48,6 +49,7 @@ def find_stock_imbalances(
     # finds shortage/excess across branches
     # Assumption: all incoming_qty arrives within the forecast horizon.
     try:
+        report_progress("جارٍ تحديد العجز والفائض…")
         result = stock_balance.find_stock_imbalances(
             load_transactions(),
             load_inventory(),
@@ -99,6 +101,7 @@ def recommend_redistribution(
     """
     # Assumption: all incoming_qty arrives within the forecast horizon.
     try:
+        report_progress("جارٍ اقتراح التحويلات بين الفروع…")
         result = stock_balance.recommend_redistribution(
             load_transactions(),
             load_inventory(),

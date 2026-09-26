@@ -1,5 +1,6 @@
 """FastAPI web chat. Run: python -m ui.app (or uvicorn ui.app:app)."""
 
+import json
 import logging
 import secrets
 from collections import OrderedDict
@@ -11,7 +12,7 @@ from time import perf_counter
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 from markdown_it import MarkdownIt
@@ -58,6 +59,7 @@ app = FastAPI(title="Inventory Assistant", lifespan=lifespan)
 
 
 class ChatRequest(BaseModel):
+    stream: bool = False
     prompt: str | None = Field(default=None, max_length=4000)
     session_id: str | None = Field(default=None, max_length=128)
     reset: bool = False
@@ -139,41 +141,66 @@ def chat(request: ChatRequest):
             raise HTTPException(409, "Approve or reject the pending proposal first.")
         session["busy"] = True
         SESSIONS.move_to_end(session_id)
-    try:
-        with INIT_LOCK:
-            agent = get_agent()
-        ready = perf_counter()
-        payload = {"messages": [("user", request.prompt.strip())]} if request.prompt else None
-        if request.decision:
-            payload = None if session.get("retry_decision") else Command(resume=request.decision)
-            session["retry_decision"] = request.decision
-        result = agent.invoke(
-            payload,
-            {"configurable": {"thread_id": session_id}},
+    def events():
+        try:
+            yield {"type": "session", "data": {"session_id": session_id}}
+            with INIT_LOCK:
+                agent = get_agent()
+            ready = perf_counter()
+            payload = {"messages": [("user", request.prompt.strip())]} if request.prompt else None
+            if request.decision:
+                payload = (
+                    None if session.get("retry_decision") else Command(resume=request.decision)
+                )
+                session["retry_decision"] = request.decision
+            config = {"configurable": {"thread_id": session_id}}
+            if request.stream:
+                result = {}
+                for namespace, mode, chunk in agent.stream(
+                    payload, config, stream_mode=["custom", "values", "updates"], subgraphs=True
+                ):
+                    if mode == "custom":
+                        yield {"type": "progress", "data": chunk}
+                    elif not namespace and mode == "values":
+                        result = chunk
+                    elif not namespace and mode == "updates" and "__interrupt__" in chunk:
+                        result = {**result, "__interrupt__": chunk["__interrupt__"]}
+            else:
+                result = agent.invoke(payload, config)
+            logger.info("Agent setup=%.3fs run=%.3fs", ready - started, perf_counter() - ready)
+            if result.get("__interrupt__"):
+                interruption = result["__interrupt__"][0]
+                session.update(interrupt_id=interruption.id, retry_decision=None)
+                data = {"session_id": session_id, "interrupt": interruption.value,
+                        "interrupt_id": interruption.id}
+            else:
+                session.update(interrupt_id=None, retry_decision=None)
+                reply = result["messages"][-1].text
+                data = {"session_id": session_id, "reply": reply,
+                        "reply_html": MARKDOWN.render(reply)}
+            yield {"type": "result", "data": data}
+        except Exception as exc:
+            logger.exception("Chat request failed")
+            detail = "The agent could not respond. Try again or check server logs."
+            if request.stream:
+                yield {"type": "error", "data": detail}
+            else:
+                raise HTTPException(500, detail) from exc
+        finally:
+            with LOCK:
+                session["busy"] = False
+            logger.info("Chat request completed in %.3fs", perf_counter() - started)
+
+    if request.stream:
+        return StreamingResponse(
+            (json.dumps(event, ensure_ascii=False) + "\n" for event in events()),
+            media_type="application/x-ndjson",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
-        finished = perf_counter()
-        logger.info("Agent setup=%.3fs run=%.3fs", ready - started, finished - ready)
-        if result.get("__interrupt__"):
-            interruption = result["__interrupt__"][0]
-            session.update(interrupt_id=interruption.id, retry_decision=None)
-            return {
-                "session_id": session_id,
-                "interrupt": interruption.value,
-                "interrupt_id": interruption.id,
-            }
-        session.update(interrupt_id=None, retry_decision=None)
-        reply = result["messages"][-1].text
-        reply_html = MARKDOWN.render(reply)
-        return {"session_id": session_id, "reply": reply, "reply_html": reply_html}
-    except Exception as exc:
-        logger.exception("Chat request failed")
-        raise HTTPException(
-            500, "The agent could not respond. Try again or check server logs."
-        ) from exc
-    finally:
-        with LOCK:
-            session["busy"] = False
-        logger.info("Chat request completed in %.3fs", perf_counter() - started)
+    for event in events():
+        if event["type"] == "result":
+            data = event["data"]
+    return data
 
 
 if __name__ == "__main__":
