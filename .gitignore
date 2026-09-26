@@ -31,3 +31,7 @@ Thumbs.db
 credentials.json
 token.json
 demo.sqlite3*
+
+# Local snapshot tooling
+snapshots/
+scripts/
