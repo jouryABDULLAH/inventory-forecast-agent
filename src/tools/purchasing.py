@@ -97,10 +97,16 @@ def propose_purchase_request(
         payload = presenters.replenishment_payload(
             redistribution=redistribution,
             result=result,
-            imbalances=assessment["imbalances"],
+            imbalances=assessment["imbalances"], # type: ignore
             horizon_days=horizon_days,
             branch=target_branch_id,
         )
         return json.dumps(payload, ensure_ascii=False)
     except ValueError as exc:
         raise ToolException(str(exc)) from exc
+
+
+
+# @tool()
+# def execute_purchase_request():
+#     pass
