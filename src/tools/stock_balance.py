@@ -86,7 +86,8 @@ def recommend_redistribution(
     Omit product_id for all SKUs. target_branch_id restricts recipients only;
     donors are considered across all branches. Omit it for all deficit branches.
     Largest deficits are served first per SKU, using largest remaining surpluses
-    first, with alphabetical branch tie-breaks. Quantities are not rounded.
+    first, with alphabetical branch tie-breaks. Transfers use whole units: round
+    shortage up, or donor capacity down if it cannot supply that whole quantity.
     Each donor retains its own forecast demand: transferable stock is current stock
     minus reserved stock minus demand, floored at zero and capped by projected surplus.
     Incoming stock reduces recipient deficits but never increases donor capacity.
