@@ -12,6 +12,7 @@ from src.domain.inventory import filter_inventory, find_slow_moving_items
 from src.domain.sales import resolve_dates
 from src.service.data import load_transactions
 from src.service.db import get_inventory_state as load_inventory
+from src.tools import presenters
 from src.tools._progress import report_progress
 
 
@@ -102,7 +103,13 @@ def propose_purchase_request(
         report_progress("7. جارٍ إعداد مقترح الشراء للعجز المتبقي وتقريب الكميات إلى العدد الصحيح الأعلى…")
         # Remaining deficit units are rounded up with math.ceil: 37.6 -> 38.
         result = purchasing.propose_purchase_request(redistribution)
-        result["proposed_transfers"] = redistribution["transfers"]
-        return json.dumps(result, ensure_ascii=False)
+        payload = presenters.replenishment_payload(
+            redistribution=redistribution,
+            result=result,
+            imbalances=assessment["imbalances"],
+            horizon_days=horizon_days,
+            branch=target_branch_id,
+        )
+        return json.dumps(payload, ensure_ascii=False)
     except ValueError as exc:
         raise ToolException(str(exc)) from exc
