@@ -47,12 +47,15 @@ def propose_purchase_request(
     of current available stock) by highest days of cover, then other donors.
     Classification uses the same historical dates. Within each priority, use
     largest remaining transferable surplus, then alphabetical branch name.
+    Transfer quantities round shortages up, capped by donor capacity rounded down.
+    Purchase quantities use the shortage remaining after these whole-unit transfers.
 
     Returns JSON with horizon_days, branch_scope, summary, transfers and
     purchase_orders. summary counts shortages_found, covered_by_transfer (fully
     covered), partially_covered, need_purchase and transfer_count.
     Each transfer lists product, sku, from_branch, to_branch, quantity and
     donor_status (non_moving, slow_moving or other).
+    Normal donors' source_reason shows whole transferable units before that transfer.
     Each purchase order lists product, sku, branch, quantity and basis:
     expected_demand, available (current minus reserved, may be negative),
     incoming and received_by_transfer. Quantity is expected_demand minus the
@@ -85,7 +88,9 @@ def propose_purchase_request(
         )
 
         # 5. Classify inventory across all donor branches using the same history.
-        report_progress("5. جارٍ تحديد الأصناف الراكدة وبطيئة الحركة لإعطائها أولوية في إعادة التوزيع…")
+        report_progress(
+            "5. جارٍ تحديد الأصناف الراكدة وبطيئة الحركة لإعطائها أولوية في إعادة التوزيع…"
+        )
         slow_moving = find_slow_moving_items(
             transactions, stock, start_date=start_date, end_date=end_date
         )
@@ -97,8 +102,10 @@ def propose_purchase_request(
             slow_moving_items=slow_moving["items"],
         ) # -> Transfer proposal 
 
-        # 7. Propose purchases for residual deficits; round only final order units.
-        report_progress("7. جارٍ إعداد مقترح الشراء للعجز المتبقي وتقريب الكميات إلى العدد الصحيح الأعلى…")
+        # 7. Round purchase units from the deficit left after whole-unit transfers.
+        report_progress(
+            "7. جارٍ إعداد مقترح الشراء للعجز المتبقي وتقريب الكميات إلى العدد الصحيح الأعلى…"
+        )
         # Remaining deficit units are rounded up with math.ceil: 37.6 -> 38.
         result = purchasing.propose_purchase_request(redistribution)
         payload = presenters.replenishment_payload(
