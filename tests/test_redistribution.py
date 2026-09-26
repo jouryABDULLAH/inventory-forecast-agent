@@ -9,7 +9,6 @@ from langchain_core.tools import ToolException
 from pydantic import ValidationError
 
 from src.domain import stock_balance as domain
-from src.tools import get_tools
 from src.tools import stock_balance as tools
 
 
@@ -258,8 +257,7 @@ def test_tool_loads_once_and_propagates_errors(monkeypatch):
     history, stock = Mock(return_value=tx), Mock(return_value=inv)
     monkeypatch.setattr(tools, "load_transactions", history)
     monkeypatch.setattr(tools, "load_inventory", stock)
-    registered = {tool.name: tool for tool in get_tools()}
-    tool = registered["recommend_redistribution"]
+    tool = tools.recommend_redistribution
     result = json.loads(tool.invoke({"forecast_period": 1, "target_branch_id": "B"}))
     assert result["transfers"][0]["quantity"] == 20
     history.assert_called_once_with()

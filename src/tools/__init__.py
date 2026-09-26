@@ -32,7 +32,7 @@ def get_tools() -> list[BaseTool]:
         forecast_demand, # analysis
         find_slow_moving_items, # analysis
         find_stock_imbalances, # analysis
-        recommend_redistribution, # propose - workflow
+        # recommend_redistribution, # propose - workflow
         propose_purchase_request, # propose -  workflow
         send_email, # execute
     ]
