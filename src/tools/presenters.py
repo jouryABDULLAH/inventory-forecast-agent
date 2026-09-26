@@ -53,6 +53,7 @@ def replenishment_payload(
                 "to_branch": t["to_branch"],
                 "quantity": t["quantity"],
                 "donor_status": t["donor_status"],
+                **({"source_reason": t["source_reason"]} if "source_reason" in t else {}),
             }
             for t in redistribution["transfers"]
         ],
