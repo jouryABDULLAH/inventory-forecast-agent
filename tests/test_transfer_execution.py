@@ -9,7 +9,7 @@ import pytest
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 
-from src.nodes import inventory_operations as workflow
+from src.agents import inventory_operations as workflow
 from src.service import db
 
 

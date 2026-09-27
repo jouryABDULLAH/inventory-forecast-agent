@@ -12,7 +12,7 @@ the user's explicit decision:
 ```python
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
-from src.nodes.inventory_operations import build_inventory_operations_graph
+from src.agents.inventory_operations import build_inventory_operations_graph
 
 graph = build_inventory_operations_graph(checkpointer=InMemorySaver())
 config = {"configurable": {"thread_id": "operation-1"}}

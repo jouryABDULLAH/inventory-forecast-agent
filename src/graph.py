@@ -11,7 +11,7 @@ from langgraph.graph.state import CompiledStateGraph
 
 from src.config import Settings
 from src.model import create_model
-from src.nodes.agent import inventory_agent
+from src.agents.agent import inventory_agent
 from src.state import AgentState
 from src.tools import get_tools
 
