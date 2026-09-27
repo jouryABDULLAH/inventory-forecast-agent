@@ -99,14 +99,10 @@ def test_history_window_and_empty_history(frames):
     with pytest.raises(ValueError):
         find_stock_imbalances(tx.iloc[:0], inv, 14)
     assert find_stock_imbalances(tx, inv.iloc[:0], 14) == {"matched_pairs": 0, "imbalances": []}
-    assert (
-        len(
-            find_stock_imbalances(
-                tx.iloc[:0], inv, 14, start_date="2026-09-01", end_date="2026-09-10"
-            )["imbalances"]
+    with pytest.raises(ValueError, match="No sales history"):
+        find_stock_imbalances(
+            tx.iloc[:0], inv, 14, start_date="2026-09-01", end_date="2026-09-10"
         )
-        == 3
-    )
 
 
 def test_tool_loads_once_and_returns_json(monkeypatch, frames):

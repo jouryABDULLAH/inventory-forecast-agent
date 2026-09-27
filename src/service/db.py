@@ -141,7 +141,49 @@ def init_db() -> None:
                 payload TEXT NOT NULL, result TEXT NOT NULL,
                 PRIMARY KEY(kind, batch_id)
             );
+            CREATE TABLE IF NOT EXISTS proposals (
+                sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+                id TEXT GENERATED ALWAYS AS ('P-' || printf('%04d', sequence)) STORED UNIQUE,
+                version INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'draft'
+                    CHECK(status IN ('draft', 'executed', 'transfers_executed', 'rejected')),
+                branch_scope TEXT NOT NULL, horizon_days INTEGER NOT NULL,
+                period_start TEXT NOT NULL, period_end TEXT NOT NULL,
+                payload TEXT NOT NULL, executed_at TEXT
+            );
         """)
+        for table in ("orders", "transfers"):
+            columns = {row[1] for row in connection.execute(f"PRAGMA table_info({table})")}
+            for name in ("proposal_id", "product_name"):
+                if name not in columns:
+                    connection.execute(f"ALTER TABLE {table} ADD COLUMN {name} TEXT")
+            keys = "sku, branch" if table == "orders" else "sku, from_branch, to_branch"
+            connection.execute(
+                f"CREATE UNIQUE INDEX IF NOT EXISTS {table}_proposal_lines "
+                f"ON {table} (proposal_id, {keys})"
+            )
+
+
+def save_proposal(payload: dict) -> dict:
+    """Save a new draft and return the same payload with its readable ID and version."""
+    with closing(sqlite3.connect(DB_PATH)) as connection, connection:
+        cursor = connection.execute(
+            "INSERT INTO proposals "
+            "(created_at, branch_scope, horizon_days, period_start, period_end, payload) "
+            "VALUES (?, ?, ?, ?, ?, '{}')",
+            (datetime.now(UTC).isoformat(), payload["branch_scope"], payload["horizon_days"],
+             payload["period_start"], payload["period_end"]),
+        )
+        proposal_id, version = connection.execute(
+            "SELECT id, version FROM proposals WHERE sequence=?", (cursor.lastrowid,)
+        ).fetchone()
+        result = {**payload, "proposal_id": proposal_id, "version": version}
+        connection.execute(
+            "UPDATE proposals SET payload=? WHERE id=?",
+            (json.dumps(result, ensure_ascii=False, allow_nan=False), proposal_id),
+        )
+    return result
 
 
 def seed_inventory_if_empty(inventory_df: pd.DataFrame) -> None:
@@ -180,6 +222,113 @@ def get_transfers() -> list[dict]:
 
 def get_orders() -> list[dict]:
     return _read("SELECT * FROM orders ORDER BY id DESC")
+
+
+def get_proposals() -> list[dict]:
+    rows = _read("SELECT * FROM proposals ORDER BY sequence DESC")
+    for row in rows:
+        row["payload"] = json.loads(row["payload"])
+    return rows
+
+
+def get_proposal(proposal_id: str) -> dict:
+    with closing(sqlite3.connect(DB_PATH)) as connection:
+        connection.row_factory = sqlite3.Row
+        row = connection.execute("SELECT * FROM proposals WHERE id=?", (proposal_id,)).fetchone()
+    if row is None:
+        raise ValueError(f"Proposal {proposal_id} was not found.")
+    return {**dict(row), "payload": json.loads(row["payload"])}
+
+
+def apply_proposal_decision(proposal_id: str, decision: str, *, approved_payload: dict) -> dict:
+    """Apply a resumed human decision once, using saved lines in one transaction."""
+    with closing(sqlite3.connect(DB_PATH)) as connection, connection: 
+        connection.row_factory = sqlite3.Row
+        connection.execute("BEGIN IMMEDIATE")
+        proposal = connection.execute(
+            "SELECT * FROM proposals WHERE id=?", (proposal_id,)
+        ).fetchone()
+
+        if proposal is None:
+            raise ValueError(f"Proposal {proposal_id} was not found.")
+        
+        result = dict(proposal_id=proposal_id, transfers_created=0, orders_created=0,
+                      status=proposal["status"])
+        
+        if proposal["status"] != "draft":
+            return {**result, "message": "Proposal already executed/rejected; no changes made."}
+        
+        payload = json.loads(proposal["payload"])
+
+        if payload != approved_payload:
+            raise ValueError("Proposal changed after review. Review it again before execution.")
+        if decision not in ("approved", "transfers_only", "rejected"):
+            raise ValueError("Invalid approval decision.")
+        if decision == "rejected":
+            connection.execute("UPDATE proposals SET status='rejected' WHERE id=?", (proposal_id,))
+            return {**result, "status": "rejected"}
+        
+        transfers = payload["transfers"]
+        orders = [] if decision == "transfers_only" else payload["purchase_orders"]
+
+        if decision == "transfers_only" and not transfers:
+            raise ValueError("Proposal has no transfers to approve.")
+        
+        now = datetime.now(UTC).isoformat()
+
+        def quantity(row):
+            value = row["quantity"]
+            if (isinstance(value, bool) or not isinstance(value, (int, float))
+                    or not math.isfinite(value) or value <= 0 or not float(value).is_integer()):
+                raise ValueError("Quantity must be a positive whole number.")
+            return value
+
+        def add_incoming(branch, sku, amount):
+            updated = connection.execute(
+                "UPDATE inventory_state SET incoming_qty=incoming_qty+?, updated_at=? "
+                "WHERE branch=? AND sku=?", (amount, now, branch, sku),
+            )
+            if updated.rowcount != 1:
+                raise ValueError(f"Inventory record missing: {branch}, {sku}.")
+
+        for row in transfers:
+            amount = quantity(row)
+            if row["from_branch"] == row["to_branch"]:
+                raise ValueError("Transfer source and destination must differ.")
+            reserved = connection.execute(
+                "UPDATE inventory_state SET reserved_qty=reserved_qty+?, updated_at=? "
+                "WHERE branch=? AND sku=? AND current_stock-reserved_qty>=?",
+                (amount, now, row["from_branch"], row["sku"], amount),
+            )
+            if reserved.rowcount != 1:
+                raise ValueError(
+                    "Donor missing or insufficient available stock; prepare a new proposal."
+                )
+            add_incoming(row["to_branch"], row["sku"], amount)
+            connection.execute(
+                "INSERT INTO transfers "
+                "(proposal_id, sku, product_name, from_branch, to_branch, "
+                "quantity, status, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)",
+                (proposal_id, row["sku"], row.get("product"), row["from_branch"],
+                 row["to_branch"], amount, now),
+            )
+        for row in orders:
+            amount = quantity(row)
+            add_incoming(row["branch"], row["sku"], amount)
+            connection.execute(
+                "INSERT INTO orders "
+                "(proposal_id, branch, sku, product_name, quantity, "
+                "status, created_at, approved_at) "
+                "VALUES (?, ?, ?, ?, ?, 'in_transit', ?, ?)",
+                (proposal_id, row["branch"], row["sku"], row.get("product"), amount, now, now),
+            )
+        status = "transfers_executed" if decision == "transfers_only" else "executed"
+        connection.execute(
+            "UPDATE proposals SET status=?, executed_at=? WHERE id=?", (status, now, proposal_id)
+        )
+        return {**result, "status": status, "transfers_created": len(transfers),
+                "orders_created": len(orders)}
 
 
 def _previous_batch(connection, kind, batch_id, payload):

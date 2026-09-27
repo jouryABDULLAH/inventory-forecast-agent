@@ -189,7 +189,7 @@ def test_loaders_select_only_the_two_requested_tabs(monkeypatch, transactions):
     stock = _rows_to_frame(
         [
             list(INVENTORY_SCHEMA.fields) + ["inventory"],
-            ["01", "00042", "20", "5", "2", "7", "main"],
+            ["01", "00042", "20", "5", "2", "main"],
         ],
         "inventory",
     )

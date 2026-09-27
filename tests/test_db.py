@@ -119,14 +119,18 @@ def reset_state(inventory, monkeypatch):
         [{"sku": "X", "from_branch": "Riyadh", "to_branch": "Jeddah", "quantity": 3}],
         batch_id="transfer-1",
     )
+    db.save_proposal({
+        "branch_scope": "Riyadh", "horizon_days": 14,
+        "period_start": "2026-09-01", "period_end": "2026-09-10",
+        "transfers": [], "purchase_orders": [],
+    })
     with sqlite3.connect(db.DB_PATH) as conn:
         conn.executescript("""
-            CREATE TABLE proposals (id INTEGER PRIMARY KEY, status TEXT);
             CREATE TABLE proposal_lines (
-                id INTEGER PRIMARY KEY, proposal_id INTEGER REFERENCES proposals(id)
+                id INTEGER PRIMARY KEY, proposal_id TEXT REFERENCES proposals(id)
             );
-            INSERT INTO proposals VALUES (1, 'executed');
-            INSERT INTO proposal_lines VALUES (1, 1);
+            UPDATE proposals SET status='executed';
+            INSERT INTO proposal_lines VALUES (1, 'P-0001');
         """)
     monkeypatch.setattr(data, "load_inventory", lambda: inventory)
     return inventory

@@ -21,12 +21,17 @@
   .tabs {display: flex; gap: 8px; padding: 16px 5vw 0;}
   .tab {border: 0; border-bottom: 2px solid transparent; padding: 8px 16px; background: transparent; color: var(--ice);}
   .tab[aria-selected="true"] {border-color: var(--ice); font-weight: 600;}
-  #dashboard-panel, #inventory-panel, #orders-panel {max-width: 1100px; margin: auto; padding: 24px;}
+  #dashboard-panel, #inventory-panel, #orders-panel, #transfers-panel {max-width: 1100px; margin: auto; padding: 24px;}
   .metrics {display: flex; flex-wrap: wrap; gap: 24px;}
   .dashboard-table {overflow-x: auto; margin-bottom: 24px;}
   .dashboard-table table {width: 100%; border-collapse: collapse;}
   .dashboard-table th, .dashboard-table td {text-align: left; padding: 8px; border-bottom: 1px solid #27404b33; white-space: nowrap;}
   #orders-panel {min-height: 50vh;}
+  #proposals-panel {max-width: 1100px; margin: auto; padding: 24px;}
+  .proposal-selected {background: #b6dcef66; outline: 2px solid var(--ice);}
+  .proposal-link {border: 0; background: transparent; color: inherit; text-decoration: underline; padding: 0;}
+  #saved-proposals pre {white-space: pre-wrap; max-width: 600px; max-height: 400px; overflow: auto;}
+  .tabs {overflow-x: auto;}
   .message-heading {display: flex; align-items: center; justify-content: space-between; gap: 20px; margin-bottom: 8px;}
   .message-heading small {margin: 0;}
   .copy {opacity: 0; border: 1px solid currentColor; border-radius: 6px; background: transparent; color: inherit; font-size: 12px; padding: 2px 8px;}
@@ -37,9 +42,6 @@
   .header-copy {flex: 1; min-width: 240px; padding-left: 20px;}
   h1 {font-size: 20px; line-height: 1.3; font-weight: 600; margin: 0 0 5px;}
   .intro {font-size: 13px; opacity: .75; margin: 0;}
-  .suggestions {display: flex; gap: 8px; max-width: 802px; margin: 0 auto 10px; overflow-x: auto; padding: 4px;}
-  .suggestion {flex-shrink: 0; color: var(--ice); background: var(--ink); border: 1px solid #27404b33; border-radius: 20px; padding: 6px 14px; font-size: 13px;}
-  .suggestion:hover {background: #27404b12;}
   #messages {padding-top: 30px;}
   .message {margin: 0 0 24px; animation: appear .2s ease-out;}
   .message small {display: block; font-size: 10px; letter-spacing: 2px; margin-bottom: 8px; opacity: .65;}
@@ -52,6 +54,7 @@
   .assistant code {font-size: .9em; background: #27404b0d; padding: 2px 4px; border-radius: 4px;}
   .assistant pre code {background: none; padding: 0;}
   .assistant table {display: block; overflow-x: auto; border-collapse: collapse; margin: 12px 0;}
+  .assistant td {unicode-bidi: plaintext;}
   .assistant th, .assistant td {border: 1px solid #27404b33; padding: 8px 12px; text-align: left;}
   .assistant blockquote {border-left: 3px solid #27404b66; margin-left: 0; padding-left: 16px;}
   .assistant a {color: inherit; text-decoration: underline;}
@@ -72,11 +75,80 @@
   #status {max-width: 802px; margin: 8px auto 0; min-height: 20px; font-size: 12px; text-align: center; opacity: .8;}
   [hidden] {display: none !important;}
   @keyframes appear {from {opacity: 0; transform: translateY(5px);} to {opacity: 1; transform: translateY(0);}}
-  @media (max-width: 600px) {header {padding: 18px 24px; gap: 16px;} .header-copy {order: 3; flex-basis: 100%; min-width: 0; padding: 0;} .composer {padding-inline: 16px;} .suggestion {padding: 6px 10px;}}
+  @media (max-width: 600px) {header {padding: 18px 24px; gap: 16px;} .header-copy {order: 3; flex-basis: 100%; min-width: 0; padding: 0;} .composer {padding-inline: 16px;}}
   @media (prefers-reduced-motion: reduce) {* {animation: none !important; transition: none !important;}}
+  .topbar {position:sticky; top:0; z-index:10; background:var(--ink); box-shadow:0 1px 0 #27404b26;}
+  .topbar .tabs {padding-bottom:0;}
+  #dashboard-panel {max-width:1400px; --line:#dde5ea; --muted:#5d7380; --soft:#f5f8fa; --red:#b42318; --red-bg:#fdecea; --green:#1b6b4a; --green-bg:#e3f4ec; --gray:#475467; --gray-bg:#eef1f4; --amber:#9a5b00; --amber-bg:#fdf1dc; --blue:#1d5f86; --blue-bg:#e3f0f8; --violet:#5b3f99; --violet-bg:#efe9fb;}
+  #dashboard-panel .dash-head {display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:8px 24px; margin-bottom:16px;}
+  #dashboard-panel .dash-head h2 {margin:0; font-size:24px;}
+  #dashboard-status {margin:0; display:flex; flex-wrap:wrap; gap:8px; font-size:13px; color:var(--muted);}
+  #dashboard-status .chip {background:var(--soft); border:1px solid var(--line); border-radius:999px; padding:2px 12px;}
+  #dashboard-filters {max-width:none; margin:0 0 24px; padding:16px; flex-wrap:wrap; align-items:flex-end; gap:12px 16px; border:1px solid var(--line); border-radius:14px; background:var(--soft); box-shadow:none;}
+  #dashboard-filters label {display:grid; gap:4px; font-size:13px; font-weight:600; color:var(--muted); flex:1; min-width:150px;}
+  #dashboard-filters input, #dashboard-filters select {width:100%; padding:8px 10px; border:1px solid var(--line); border-radius:8px; background:#fff; color:var(--ice); font:inherit; font-weight:400;}
+  #dashboard-filters button {background:var(--ice); color:#fff; border-color:var(--ice); padding:9px 22px;}
+  #dashboard-panel .metrics {display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:16px; margin-bottom:12px;}
+  #dashboard-panel .metric {position:relative; padding:18px 20px; border:1px solid var(--line); border-radius:14px; background:#fff; overflow:hidden;}
+  #dashboard-panel .metric::before {content:""; position:absolute; inset-block:0; inset-inline-start:0; width:4px; background:var(--accent);}
+  #dashboard-panel .metric strong {display:block; font-size:32px; line-height:1.2; color:var(--accent); font-variant-numeric:tabular-nums;}
+  #dashboard-panel .metric span {font-size:13px; color:var(--muted);}
+  #dashboard-panel .metric.deficits {--accent:var(--red);}
+  #dashboard-panel .metric.drafts {--accent:var(--blue);}
+  #dashboard-panel .metric.incoming {--accent:var(--amber);}
+  #dashboard-panel .metric.slow_moving {--accent:var(--violet);}
+  #dashboard-panel .dashboard-note {font-size:13px; color:var(--muted); background:var(--soft); border-inline-start:3px solid var(--line); border-radius:8px; padding:8px 12px; margin:0 0 24px;}
+  #dashboard-panel .card {border:1px solid var(--line); border-radius:14px; padding:20px; margin-bottom:24px; background:#fff;}
+  #dashboard-panel .card-head {display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; margin-bottom:12px;}
+  #dashboard-panel .card-head h3 {margin:0; font-size:18px;}
+  #dashboard-panel .legend {display:flex; flex-wrap:wrap; gap:6px 16px; font-size:13px; color:var(--muted);}
+  #dashboard-panel .legend span {display:inline-flex; align-items:center; gap:6px;}
+  #dashboard-panel .dot {width:10px; height:10px; border-radius:50%; background:currentColor; display:inline-block;}
+  #dashboard-panel .dashboard-table {margin:0;}
+  #dashboard-panel table {width:100%; border-collapse:separate; border-spacing:0;}
+  #dashboard-panel th {text-align:right; font-size:13px; font-weight:600; color:var(--muted); background:var(--soft); padding:10px 12px; border-bottom:1px solid var(--line); white-space:nowrap;}
+  #dashboard-panel td {text-align:right; vertical-align:middle; padding:10px 12px; border-bottom:1px solid var(--line); white-space:normal;}
+  #dashboard-panel tbody tr:last-child td {border-bottom:0;}
+  #dashboard-panel td.num {font-variant-numeric:tabular-nums; white-space:nowrap;}
+  #dashboard-panel .product small {display:block; font-size:12px; color:var(--muted);}
+  #dashboard-panel .stock-grid td {padding:6px;}
+  #dashboard-panel .stock-grid td:first-child {padding-inline:12px; min-width:190px;}
+  .stock-cell {width:100%; min-width:120px; display:flex; align-items:center; justify-content:space-between; gap:8px; padding:8px 10px; border:1px solid transparent; border-radius:10px; font:inherit; font-size:13px; text-align:start;}
+  .stock-cell b {font-variant-numeric:tabular-nums;}
+  .stock-cell.deficit {background:var(--red-bg); color:var(--red);}
+  .stock-cell.surplus {background:var(--green-bg); color:var(--green);}
+  .stock-cell.balanced {background:var(--gray-bg); color:var(--gray);}
+  .stock-cell:hover {border-color:currentColor;}
+  .stock-cell[aria-pressed="true"] {border-color:currentColor; box-shadow:0 0 0 2px currentColor inset;}
+  .stock-cell .tag {font-size:11px; font-weight:600; border-radius:999px; padding:0 8px; background:#fff9; color:var(--violet);}
+  #dashboard-panel .cell-detail {margin-top:16px; border:1px solid var(--line); border-radius:12px; padding:16px; background:var(--soft);}
+  #dashboard-panel .cell-detail h4 {margin:0 0 12px; font-size:16px;}
+  #dashboard-panel .cell-detail dl {display:grid; grid-template-columns:repeat(auto-fit, minmax(160px, 1fr)); gap:12px; margin:0;}
+  #dashboard-panel .cell-detail dt {font-size:12px; color:var(--muted);}
+  #dashboard-panel .cell-detail dd {margin:0; font-size:18px; font-weight:600; font-variant-numeric:tabular-nums;}
+  #dashboard-panel .badge {display:inline-block; font-size:12px; font-weight:600; border-radius:999px; padding:2px 10px; white-space:nowrap; background:var(--gray-bg); color:var(--gray);}
+  #dashboard-panel .badge.deficit, #dashboard-panel .badge.rejected {background:var(--red-bg); color:var(--red);}
+  #dashboard-panel .badge.surplus, #dashboard-panel .badge.executed, #dashboard-panel .badge.received {background:var(--green-bg); color:var(--green);}
+  #dashboard-panel .badge.draft, #dashboard-panel .badge.order {background:var(--blue-bg); color:var(--blue);}
+  #dashboard-panel .badge.pending, #dashboard-panel .badge.in_transit, #dashboard-panel .badge.transfers_executed {background:var(--amber-bg); color:var(--amber);}
+  #dashboard-panel .badge.transfer {background:var(--violet-bg); color:var(--violet);}
+  #dashboard-panel details > summary {cursor:pointer; color:var(--blue); font-size:13px; font-weight:600;}
+  #dashboard-panel details[open] > summary {margin-bottom:12px;}
+  #dashboard-panel details h5 {margin:12px 0 6px; font-size:13px; color:var(--muted);}
+  #dashboard-panel details table {background:#fff; border:1px solid var(--line); border-radius:10px;}
+  #dashboard-panel .empty {color:var(--muted); font-size:13px; margin:8px 0 0;}
+  #dashboard-panel .switch {display:inline-flex; align-items:center; gap:6px; font-size:13px; color:var(--muted); cursor:pointer;}
+  #dashboard-panel .ask {background:var(--ice); color:#fff; border-color:var(--ice);}
+  #dashboard-panel .ask:hover {opacity:.9; background:var(--ice);}
+  #dashboard-panel .calculation-help {margin-bottom:20px; padding:12px 16px; border:1px solid var(--line); border-radius:12px; background:var(--soft);}
+  .calculation-help-body {max-height:60vh; overflow-y:auto; padding-inline-end:12px;}
+  .calculation-help h4 {margin:16px 0 4px;}
+  .calculation-help p {margin:4px 0 8px; font-size:14px;}
+  .calculation-help [lang="en"] {text-align:left; color:var(--muted); padding-bottom:12px; border-bottom:1px solid var(--line);}
 </style>
 </head>
 <body>
+<div class="topbar">
 <header>
   <div class="brand"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m16 3 12 7v13l-12 7-12-7V10Z M4 10l12 7 12-7 M16 17v13 M10 6.5l12 7v6"/></svg> Inventory Assistant</div>
   <div class="header-copy">
@@ -90,17 +162,15 @@
   <button class="tab" id="dashboard-tab" role="tab" aria-selected="false" aria-controls="dashboard-panel" tabindex="-1">Dashboard</button>
   <button class="tab" id="inventory-tab" role="tab" aria-selected="false" aria-controls="inventory-panel" tabindex="-1">Inventory</button>
   <button class="tab" id="orders-tab" role="tab" aria-selected="false" aria-controls="orders-panel" tabindex="-1">Orders</button>
+  <button class="tab" id="transfers-tab" role="tab" aria-selected="false" aria-controls="transfers-panel" tabindex="-1">Transfers</button>
+  <button class="tab" id="proposals-tab" role="tab" aria-selected="false" aria-controls="proposals-panel" tabindex="-1">Proposals</button>
 </nav>
+</div>
 <div id="chat-panel" role="tabpanel" aria-labelledby="chat-tab">
 <main>
   <section id="messages" role="log" aria-label="Conversation" aria-live="polite"></section>
 </main>
 <div class="composer">
-  <div class="suggestions" role="group" aria-label="Suggested prompts">
-    <button class="suggestion" data-prompt="Show stock status across branches.">Stock status</button>
-    <button class="suggestion" data-prompt="Summarize sales for the last 30 days.">Sales summary</button>
-    <button class="suggestion" data-prompt="Find stock imbalances and suggest redistribution.">Redistribute stock</button>
-  </div>
   <form id="chat">
     <textarea id="prompt" rows="2" maxlength="4000" placeholder="Ask about your inventory…" aria-label="Your message" required></textarea>
     <button class="send" type="submit" aria-label="Send message">↑</button>
@@ -108,12 +178,55 @@
   <div id="status" role="status">Enter to send · Shift + Enter for a new line</div>
 </div>
 </div>
-<section id="dashboard-panel" role="tabpanel" aria-labelledby="dashboard-tab" hidden>
-  <h2>Dashboard</h2>
-  <p id="dashboard-status" role="status"></p>
-  <div class="metrics" id="dashboard-metrics"></div>
-  <h3>Recent transfers</h3><div class="dashboard-table" id="transfers-table"></div>
-  <h3>Recent orders</h3><div class="dashboard-table" id="orders-table"></div>
+<section id="dashboard-panel" dir="rtl" lang="ar" role="tabpanel" aria-labelledby="dashboard-tab" hidden>
+  <div class="dash-head"><h2>لوحة المخزون</h2><p id="dashboard-status" role="status"></p></div>
+  <details class="calculation-help">
+    <summary>ⓘ كيف تُحسب الأرقام وتُرتّب التحويلات؟</summary>
+    <div class="calculation-help-body">
+      <h4>متوسط المبيعات اليومي</h4>
+      <p>صافي الوحدات المباعة ÷ عدد أيام فترة التحليل، شاملاً يوم البداية والنهاية والأيام دون مبيعات. المرتجعات تُخصم من الوحدات المباعة.</p>
+      <p lang="en" dir="ltr">Average daily units = net units sold / calendar days in the historical period. Both endpoints and zero-sales days are included; returns reduce net sales.</p>
+      <h4>الطلب المتوقع</h4>
+      <p>متوسط المبيعات اليومي × أيام التغطية المطلوبة.</p>
+      <p lang="en" dir="ltr">Expected demand = average daily units sold × forecast horizon days.</p>
+      <h4>المخزون المتاح</h4>
+      <p>المخزون الحالي − الكمية المحجوزة.</p>
+      <p lang="en" dir="ltr">Available stock = current stock − reserved quantity.</p>
+      <h4>الفائض / العجز المتوقع</h4>
+      <p>المخزون الحالي − المحجوز + الوارد − الطلب المتوقع − مخزون الأمان. مخزون الأمان مضبوط حالياً على 0. الموجب فائض والسالب عجز؛ يُعد الرصيد متوازناً إذا كانت قيمته المطلقة أقل من 0.000001.</p>
+      <p lang="en" dir="ltr">Projected balance = current stock − reserved quantity + incoming quantity − expected demand − safety stock. Safety stock is currently 0. Positive = surplus; negative = deficit; abs(balance) &lt; 0.000001 = balanced.</p>
+      <h4>التغطية مع الوارد — كم يوماً يكفي المخزون؟</h4>
+      <p>(المتاح + الوارد) ÷ متوسط المبيعات اليومي. مثلاً: 120 وحدة ÷ 10 وحدات يومياً = 12 يوماً. عندما يكون المتوسط صفراً، لا يمكن حساب المدة بالقسمة؛ تظهر «—»، ولا تعني صفراً من الأيام.</p>
+      <p lang="en" dir="ltr">Future coverage days = (available stock + incoming quantity) / average daily units sold. Example: 120 units / 10 units per day = 12 days. If the average is zero, coverage is undefined and shown as “—”, not zero days.</p>
+      <h4>بطيء الحركة</h4>
+      <p>أيام تغطية المخزون الحالي = المتاح ÷ متوسط المبيعات اليومي. يُصنّف الصنف بطيء الحركة إذا كان المتاح أكبر من 0، والمتوسط أكبر من 0، والتغطية أكبر من الحد المعتمد؛ الحد الحالي 60 يوماً. التغطية التي تساوي 60 يوماً لا تُصنّف بطيئة. الوارد لا يدخل في هذا الحساب.</p>
+      <p lang="en" dir="ltr">Current coverage days = available stock / average daily units sold. Slow-moving = available stock &gt; 0 AND average daily units &gt; 0 AND current coverage days &gt; threshold. The current threshold is 60 days; exactly 60 is excluded. Incoming stock is excluded.</p>
+      <h4>راكد</h4>
+      <p>المتاح أكبر من 0 ومتوسط المبيعات اليومي يساوي 0 خلال فترة التحليل. لا تُحسب أيام التغطية بالقسمة على صفر. الأصناف التي ليس لها سجل مبيعات تُعامل بمتوسط صفر.</p>
+      <p lang="en" dir="ltr">Non-moving = available stock &gt; 0 AND average daily units sold = 0. Coverage days are null; no division by zero is performed. Items with no sales history use a zero average.</p>
+      <h4>إعادة التوزيع — ما الذي يمكن تحويله؟</h4>
+      <p>التحويل بين الفروع للصنف نفسه فقط. الوارد يقلّل حاجة الفرع المستلم، لكنه لا يُمنح لفرع آخر. يحتفظ الفرع المرسل بما يغطي طلبه المتوقع من مخزونه المتاح، وتُحدّث الكمية القابلة للتحويل بعد كل تحويل.</p>
+      <p lang="en" dir="ltr">Recipient shortage = max(0, −projected balance). For surplus donors: physical surplus = max(0, available stock) − expected demand; transferable = min(projected surplus, max(0, physical surplus)). Transfers are same-SKU only. Incoming reduces recipient need but cannot be donated.</p>
+      <h4>ترتيب المستلمين والفروع المرسلة</h4>
+      <p>لكل صنف، يُغطّى العجز الأكبر أولاً. أولوية الإرسال: الراكد، ثم بطيء الحركة صاحب أيام التغطية الأعلى، ثم العادي. عند تساوي الأولوية تُختار الكمية المتبقية القابلة للتحويل الأكبر، ثم اسم الفرع بترتيب ثابت. ترتيب الأسماء يعتمد على الأسماء الأصلية المسجلة.</p>
+      <p lang="en" dir="ltr">For each SKU, recipients are ordered by largest deficit, then canonical branch name. Donors: non-moving first → slow-moving by highest current coverage → normal. Ties use largest remaining transferable stock, then canonical branch name.</p>
+      <h4>تقريب التحويل والشراء</h4>
+      <p>كمية التحويل هي العجز المتبقي مقرّباً للأعلى؛ إن تجاوزت قدرة المرسل، تُستخدم قدرته مقرّبة للأسفل. يُحدّث العجز بالتحويل الفعلي، ثم تُقرّب كمية الشراء المتبقية للأعلى. الحسابات السابقة للتحويل لا تُقرّب إلى وحدات كاملة.</p>
+      <p lang="en" dir="ltr">Transfer quantity = ceil(remaining shortage); if this exceeds donor capacity, use floor(donor capacity). Remaining shortage = max(0, shortage − actual transfer). Purchase quantity = ceil(remaining deficit). Earlier demand and balance calculations retain decimals.</p>
+      <h4>افتراض الوارد</h4>
+      <p>يُفترض وصول الكميات الواردة خلال فترة التغطية المطلوبة. حفظ المقترح لا يغيّر المخزون؛ التغييرات تتم بعد الموافقة على التنفيذ.</p>
+      <p lang="en" dir="ltr">Incoming quantities are assumed to arrive within the forecast horizon. Saving a draft does not change inventory; changes occur after execution approval.</p>
+    </div>
+  </details>
+  <form id="dashboard-filters">
+    <label>الفرع<select id="filter-branch_id"><option value="">الكل</option></select></label>
+    <label>الصنف<select id="filter-product_id"><option value="">الكل</option></select></label>
+    <label>التغطية بالأيام<input id="filter-forecast_period" type="number" min="1" step="1" value="14" required></label>
+    <label>من<input id="filter-start_date" type="date"></label>
+    <label>إلى<input id="filter-end_date" type="date"></label>
+    <button class="outline">تحديث</button>
+  </form>
+  <div id="dashboard-content"></div>
 </section>
 <section id="inventory-panel" role="tabpanel" aria-labelledby="inventory-tab" hidden>
   <h2>Inventory</h2>
@@ -122,11 +235,13 @@
 </section>
 <section id="orders-panel" role="tabpanel" aria-labelledby="orders-tab" hidden><h2>Orders</h2><p id="orders-status" role="status"></p><div class="dashboard-table" id="saved-orders"></div></section>
 <div id="copy-status" role="status" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);"></div>
+<section id="proposals-panel" role="tabpanel" aria-labelledby="proposals-tab" hidden><h2>Proposals</h2><p id="proposals-status" role="status"></p><div class="dashboard-table" id="saved-proposals"></div></section>
+<section id="transfers-panel" role="tabpanel" aria-labelledby="transfers-tab" hidden><h2>Transfers</h2><p id="transfers-status" role="status"></p><div class="dashboard-table" id="saved-transfers"></div></section>
 <script>
 const $ = id => document.getElementById(id);
 let session = null, busy = false;
-const tabs = ['chat', 'dashboard', 'inventory', 'orders'];
-function selectTab(name) {
+const tabs = ['chat', 'dashboard', 'inventory', 'orders', 'transfers', 'proposals'];
+function selectTab(name, proposalId = null) {
   for (const tab of tabs) {
     const selected = tab === name;
     $(tab + '-tab').setAttribute('aria-selected', String(selected));
@@ -137,13 +252,15 @@ function selectTab(name) {
   if (name === 'dashboard') loadDashboard();
   if (name === 'inventory') loadInventory();
   if (name === 'orders') loadOrders();
+  if (name === 'transfers') loadTransfers();
+  if (name === 'proposals') loadProposals(proposalId);
 }
 for (const name of tabs) {
   $(name + '-tab').onclick = () => selectTab(name);
   $(name + '-tab').onkeydown = event => {
     if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
     event.preventDefault();
-    const next = event.key === 'Home' ? 'chat' : event.key === 'End' ? 'orders' : tabs[(tabs.indexOf(name) + (event.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+    const next = event.key === 'Home' ? tabs[0] : event.key === 'End' ? tabs.at(-1) : tabs[(tabs.indexOf(name) + (event.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
     selectTab(next); $(next + '-tab').focus();
   };
 }
@@ -159,21 +276,6 @@ function dashboardTable(id, rows, columns, placeholder) {
   const body = table.createTBody();
   for (const row of rows) {const tr = body.insertRow(); for (const column of columns) tr.insertCell().textContent = row[column] ?? '?';}
   container.append(table);
-}
-async function loadDashboard() {
-  $('dashboard-status').textContent = 'Loading demo state...';
-  try {
-    const response = await fetch('/api/dashboard');
-    if (!response.ok) throw new Error('Could not load dashboard. Please reopen this tab to retry.');
-    const data = await response.json();
-    $('dashboard-metrics').replaceChildren();
-    for (const [label, key] of [['Total branches', 'total_branches'], ['Total inventory records', 'total_inventory_records'], ['Total orders', 'total_orders'], ['Transfers count', 'transfers_count']]) {
-      const item = document.createElement('div'); item.textContent = `${label}: ${data[key]}`; $('dashboard-metrics').append(item);
-    }
-    dashboardTable('transfers-table', data.transfers, ['id', 'sku', 'from_branch', 'to_branch', 'quantity', 'status'], {id: 'Example', sku: 'SKU-1001', from_branch: 'Qassim', to_branch: 'Riyadh', quantity: 20, status: 'Demo only'});
-    dashboardTable('orders-table', data.orders, ['id', 'branch', 'sku', 'quantity', 'status'], {id: 'Example', branch: 'Riyadh', sku: 'SKU-1001', quantity: 40, status: 'Demo only'});
-    $('dashboard-status').textContent = 'Local demo inventory. Example rows are for layout preview only.';
-  } catch (error) {$('dashboard-status').textContent = error.message;}
 }
 async function loadInventory() {
   $('inventory-status').textContent = 'Loading inventory...';
@@ -194,12 +296,54 @@ async function loadOrders() {
     $('orders-status').textContent = '';
   } catch (error) {$('orders-status').textContent = error.message;}
 }
+async function loadTransfers() {
+  $('transfers-status').textContent = 'Loading transfers...';
+  try {
+    const response = await fetch('/api/transfers');
+    if (!response.ok) throw new Error('Could not load transfers. Reopen this tab to retry.');
+    dashboardTable('saved-transfers', await response.json(), ['id', 'proposal_id', 'product_name', 'sku', 'from_branch', 'to_branch', 'quantity', 'status', 'created_at']);
+    $('transfers-status').textContent = '';
+  } catch (error) {$('transfers-status').textContent = error.message;}
+}
+async function loadProposals(proposalId = null) {
+  $('proposals-status').textContent = 'Loading proposals...';
+  try {
+    const response = await fetch('/api/proposals');
+    if (!response.ok) throw new Error('Could not load proposals. Reopen this tab to retry.');
+    const rows = await response.json();
+    dashboardTable('saved-proposals', rows, ['id', 'version', 'status', 'created_at', 'branch_scope', 'horizon_days', 'period_start', 'period_end']);
+    $('saved-proposals').querySelectorAll('tbody tr').forEach((tr, index) => {
+      const row = rows[index], details = document.createElement('details'), summary = document.createElement('summary'), pre = document.createElement('pre');
+      tr.id = 'proposal-' + row.id; tr.tabIndex = -1;
+      summary.textContent = 'View saved details'; pre.textContent = JSON.stringify(row.payload, null, 2);
+      details.append(summary, pre); tr.insertCell().append(details);
+      if (row.id === proposalId) {details.open = true; tr.classList.add('proposal-selected'); tr.focus(); tr.scrollIntoView({block: 'center'});}
+    });
+    $('saved-proposals').querySelector('thead tr').append(Object.assign(document.createElement('th'), {textContent: 'Details'}));
+    $('proposals-status').textContent = proposalId && !rows.some(row => row.id === proposalId) ? `${proposalId} was not found. It may have been reset.` : '';
+  } catch (error) {$('proposals-status').textContent = error.message;}
+}
+function linkProposals(body) {
+  const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT), nodes = [];
+  while (walker.nextNode()) if (!walker.currentNode.parentElement.closest('a, button')) nodes.push(walker.currentNode);
+  for (const node of nodes) {
+    const parts = node.textContent.split(/(\bP-\d{4,}\b)/);
+    if (parts.length === 1) continue;
+    node.replaceWith(...parts.map(part => {
+      if (!/^P-\d{4,}$/.test(part)) return document.createTextNode(part);
+      const button = document.createElement('button'); button.type = 'button'; button.className = 'proposal-link'; button.textContent = part;
+      button.setAttribute('aria-label', `View proposal ${part}`); button.onclick = () => selectTab('proposals', part);
+      return button;
+    }));
+  }
+}
 function message(role, text, html = null, existing = null) {
   const item = existing ?? document.createElement('article');
   item.copyText = text;
   if (existing) {
     const body = item.querySelector('.body');
     if (html !== null) body.innerHTML = html; else body.textContent = text;
+    if (role === 'assistant') linkProposals(body);
     item.querySelector('.copy').hidden = !text;
     return item;
   }
@@ -208,6 +352,7 @@ function message(role, text, html = null, existing = null) {
   label.textContent = role === 'user' ? 'YOU' : 'ASSISTANT'; body.className = 'body';
   if (role === 'assistant' && html !== null) body.innerHTML = html;
   else body.textContent = text;
+  if (role === 'assistant') linkProposals(body);
   const heading = document.createElement('div'), copy = document.createElement('button');
   heading.className = 'message-heading'; copy.className = 'copy'; copy.type = 'button';
   copy.hidden = !text;
@@ -226,7 +371,7 @@ function message(role, text, html = null, existing = null) {
 }
 function pending(value) {
   busy = value;
-  document.querySelectorAll('#reset, .suggestion, .send, #prompt').forEach(el => el.disabled = value);
+  document.querySelectorAll('#reset, .send, #prompt').forEach(el => el.disabled = value);
 }
 async function request(body) {
   body = {...body, stream: !body.reset};
@@ -284,17 +429,40 @@ function handle(data) {
   const active = tabs.find(name => name !== 'chat' && !$(name + '-panel').hidden); if (active) selectTab(active);
   if (!data.interrupt) {message('assistant', data.reply, data.reply_html, data.messageElement); return;}
   const item = message('assistant', data.interrupt.message, null, data.messageElement);
-  const details = document.createElement('pre'), actions = document.createElement('div');
-  details.textContent = JSON.stringify(data.interrupt.transfers ?? data.interrupt.orders, null, 2);
+  const details = document.createElement('div'), actions = document.createElement('div');
+  if (data.interrupt.kind === 'proposal') {
+    details.dir = 'rtl';
+    const headings = {product: 'الصنف', sku: 'رمز الصنف', from_branch: 'من فرع', to_branch: 'إلى فرع', branch: 'الفرع', quantity: 'الكمية'};
+    for (const [title, rows, columns] of [
+      ['التحويلات بين الفروع', data.interrupt.transfers, ['product', 'sku', 'from_branch', 'to_branch', 'quantity']],
+      ['طلبات الشراء', data.interrupt.orders, ['product', 'sku', 'branch', 'quantity']]
+    ]) {
+      const heading = document.createElement('h3'), container = document.createElement('div');
+      heading.textContent = title; container.className = 'dashboard-table';
+      container.id = `review-${data.interrupt_id}-${title.replaceAll(' ', '-')}`;
+      details.append(heading, container); item.append(details);
+      dashboardTable(container.id, rows, columns);
+      container.querySelectorAll('th').forEach((cell, index) => cell.textContent = headings[columns[index]]);
+      container.querySelectorAll('th, td').forEach(cell => cell.style.textAlign = 'right');
+      if (!rows.length) container.querySelector('p').textContent = 'لا توجد بنود.';
+    }
+  } else {
+    const pre = document.createElement('pre');
+    pre.textContent = JSON.stringify(data.interrupt.transfers ?? data.interrupt.orders, null, 2); details.append(pre);
+  }
   actions.className = 'approval';
-  for (const decision of ['approved', 'rejected']) {
+  const choices = data.interrupt.kind === 'proposal'
+    ? [...(!data.interrupt.only_transfers ? ['approved'] : []), ...(data.interrupt.transfers.length ? ['transfers_only'] : []), 'rejected']
+    : ['approved', 'rejected'];
+  const labels = {approved: data.interrupt.kind === 'proposal' ? 'الموافقة على الكل' : 'موافقة', transfers_only: 'الموافقة على التحويلات فقط', rejected: 'رفض'};
+  for (const decision of choices) {
     const button = document.createElement('button');
     button.type = 'button'; button.className = 'outline';
-    button.textContent = decision === 'approved' ? 'Approve' : 'Reject';
+    button.textContent = labels[decision];
     button.onclick = async () => {
-      actions.querySelectorAll('button').forEach(el => el.disabled = true); pending(true); $('status').textContent = 'Applying your decision…';
-      try {const next = await request({decision, session_id: session, interrupt_id: data.interrupt_id}); actions.remove(); message('user', decision === 'approved' ? 'Approved' : 'Rejected'); handle(next);}
-      catch (error) {$('status').textContent = error.message; button.disabled = false; button.textContent = 'Retry ' + decision;}
+      actions.querySelectorAll('button').forEach(el => el.disabled = true); pending(true); $('status').textContent = 'جارٍ تطبيق قرارك…';
+      try {const next = await request({decision, session_id: session, interrupt_id: data.interrupt_id}); actions.remove(); message('user', labels[decision]); handle(next);}
+      catch (error) {$('status').textContent = error.message; button.disabled = false; button.textContent = 'إعادة المحاولة: ' + labels[decision];}
       finally {unlock();}
     };
     actions.append(button);
@@ -319,7 +487,6 @@ $('chat').onsubmit = event => {event.preventDefault(); send($('prompt').value);}
 $('prompt').onkeydown = event => {
   if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {event.preventDefault(); send($('prompt').value);}
 };
-document.querySelectorAll('[data-prompt]').forEach(button => button.onclick = () => send(button.dataset.prompt));
 $('reset').onclick = async () => {
   pending(true);
   try {
@@ -329,5 +496,6 @@ $('reset').onclick = async () => {
   finally {unlock();}
 };
 </script>
+<script src="/dashboard.js"></script>
 </body>
 </html>

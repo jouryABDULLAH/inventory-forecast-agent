@@ -5,6 +5,7 @@ from unittest.mock import Mock
 
 import pandas as pd
 import pytest
+from langchain_core.tools import ToolException
 
 from src.domain import forecasting, inventory, purchasing, stock_balance
 from src.domain.products import product_names_by_sku
@@ -78,8 +79,15 @@ def test_labels_survive_redistribution_and_purchasing(frames):
 )
 @pytest.mark.parametrize("sku, expected", [("X", "Alpha"), ("missing", None), (None, None)])
 def test_average_tool_names_one_load(frames, monkeypatch, tool, sku, expected):
+    # Ensure the source actually covers a complete Sunday-Saturday week.
+    frames[0].loc[1, "datetime"] = pd.Timestamp("2026-09-12", tz="UTC")
     loader = Mock(return_value=frames[0])
     monkeypatch.setattr(sales, "load_transactions", loader)
+    if sku == "missing":
+        with pytest.raises(ToolException, match="Unknown sku"):
+            tool.invoke({"product_id": sku, "end_date": "2026-09-12"})
+        loader.assert_called_once_with()
+        return
     result = json.loads(tool.invoke({"product_id": sku, "end_date": "2026-09-12"}))
     assert result["product_name"] == expected
     loader.assert_called_once_with()

@@ -193,8 +193,14 @@ def allocate_redistribution(
                     donor_status=classification.get("status", "normal"),
                     donor_days_of_cover=classification.get("days_of_cover"),
                 )
-                if transfers[-1]["donor_status"] == "normal":
-                    transfers[-1]["source_reason"] = f"فائض متاح: {floor(surplus)} وحدة"
+                status = transfers[-1]["donor_status"]
+                reason = f"فائض متاح: {floor(surplus)} وحدة"
+                if status == "slow_moving":
+                    days = floor(transfers[-1]["donor_days_of_cover"])
+                    reason = f"بطيء الحركة؛ تغطية المخزون قبل التحويلات: نحو {days} يوم — {reason}"
+                elif status == "non_moving":
+                    reason = f"راكد؛ صافي المبيعات صفر خلال فترة التحليل — {reason}"
+                transfers[-1]["source_reason"] = reason
 
             surplus -= quantity
             remaining = max(0.0, remaining - quantity)

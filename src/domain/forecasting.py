@@ -21,36 +21,39 @@ def coverage_days(
         raise ValueError("target_coverage_period must be a positive integer.")
     if unit not in ("days", "weeks", "months"):
         raise ValueError("period_unit must be days, weeks, or months.")
+
     if month is not None and unit != "months":
         raise ValueError("month is only valid when period_unit is months.")
     days = {"days": 1, "weeks": 7, "months": 30}[unit]
+    
     if month is not None:
         names = (
-            "january",
-            "february",
-            "march",
-            "april",
-            "may",
-            "june",
-            "july",
-            "august",
-            "september",
-            "october",
-            "november",
-            "december",
+            "january", "february", "march", "april", "may", "june",
+            "july", "august", "september", "october", "november", "december",
+        )
+        arabic = (
+            "يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو",
+            "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر",
         )
         lengths = (31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
+
         mapping = {
             alias: length
             for name, length in zip(names, lengths, strict=True)
             for alias in (name, name[:3])
         }
-        key = month.strip().lower()
+        for name, length in zip(arabic, lengths, strict=True):
+            mapping[name] = length
+
+
+        # "شهر أكتوبر" -> "أكتوبر"; "October" -> "october"
+        key = month.strip().lower().removeprefix("شهر").strip()
         if key not in mapping:
             raise ValueError(
-                "month must be an English month name or abbreviation, e.g. February/Feb."
+                "month must be a month name in English or Arabic, e.g. October, Oct, أكتوبر."
             )
         days = mapping[key]
+
     return period * days
 
 

@@ -1,6 +1,7 @@
 """Purchase proposals exercise real redistribution with controlled stock."""
 
 import json
+import sqlite3
 from unittest.mock import Mock
 
 import pandas as pd
@@ -8,7 +9,14 @@ import pytest
 from langchain_core.tools import ToolException
 from pydantic import ValidationError
 
+from src.service import db
 from src.tools import purchasing
+
+
+@pytest.fixture(autouse=True)
+def proposal_db(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "demo.sqlite3")
+    db.init_db()
 
 
 @pytest.fixture
@@ -44,6 +52,10 @@ def test_partial_coverage_and_read_only(sources):
     tx, inv, loaders = sources
     tx_before, inv_before = tx.copy(deep=True), inv.copy(deep=True)
     assert invoke(target_branch_id="Riyadh") == {
+        "proposal_id": "P-0001",
+        "version": 1,
+        "period_start": "2026-09-01",
+        "period_end": "2026-09-01",
         "horizon_days": 1,
         "branch_scope": "Riyadh",
         "summary": {
@@ -64,6 +76,8 @@ def test_partial_coverage_and_read_only(sources):
         "purchase_orders": [
             {
                 "product": None, "sku": "X", "branch": "Riyadh", "quantity": 40,
+                "basis_text": "الطلب المتوقع \u2066100\u2069 − المتاح \u20660\u2069"
+                              " − المحوَّل للفرع \u206660\u2069 = \u206640\u2069",
                 "basis": {
                     "expected_demand": 100, "available": 0,
                     "incoming": 0, "received_by_transfer": 60,
@@ -101,11 +115,8 @@ def test_coverage_and_ceiling(sources, donor_stock, recipient_stock, deficits, t
 
 @pytest.mark.parametrize("filters", [{"product_id": "missing"}, {"target_branch_id": "missing"}])
 def test_missing_scope(sources, filters):
-    result = invoke(**filters)
-    assert result["summary"]["shortages_found"] == 0
-    assert result["summary"]["need_purchase"] == 0
-    assert result["transfers"] == []
-    assert result["purchase_orders"] == []
+    with pytest.raises(ToolException, match="Unknown .*Available values"):
+        invoke(**filters)
 
 
 def test_stages_match_composite_domain_result(sources, monkeypatch):
@@ -180,6 +191,12 @@ def test_slow_moving_priority_preserves_capacity_and_purchase_totals(
     assert [row["donor_status"] for row in moves] == [
         "non_moving", "slow_moving", "slow_moving", "normal"
     ]
+    assert [row["source_reason"] for row in moves] == [
+        "راكد؛ صافي المبيعات صفر خلال فترة التحليل — فائض متاح: 20 وحدة",
+        "بطيء الحركة؛ تغطية المخزون قبل التحويلات: نحو 100 يوم — فائض متاح: 99 وحدة",
+        "بطيء الحركة؛ تغطية المخزون قبل التحويلات: نحو 90 يوم — فائض متاح: 178 وحدة",
+        "فائض متاح: 490 وحدة",
+    ]
     assert [row["quantity"] for row in moves] == [20, 99, 178, 490 if remaining else 163]
     assert all(row["sku"] == "X" and row["to_branch"] == "R" for row in moves)
     assert sum(row["quantity"] for row in moves) + remaining == recipient_demand - 40
@@ -192,7 +209,9 @@ def test_slow_moving_priority_preserves_capacity_and_purchase_totals(
     pd.testing.assert_frame_equal(tx, original_tx)
     pd.testing.assert_frame_equal(inv, original_inv)
     history.return_value, stock.return_value = tx.iloc[::-1], inv.iloc[::-1]
-    assert invoke(target_branch_id="R") == result
+    repeated = invoke(target_branch_id="R")
+    assert repeated.pop("proposal_id") != result.pop("proposal_id")
+    assert repeated == result
 
 
 def test_ranked_donors_reorder_remaining_capacity_and_break_ties(monkeypatch):
@@ -226,3 +245,36 @@ def test_slow_moving_status_does_not_make_incoming_transferable(sources):
 def test_required_positive_integer_horizon(args):
     with pytest.raises(ValidationError):
         purchasing.propose_purchase_request.invoke(args)
+
+
+def test_resolved_period_metadata(sources):
+    tx, _, _ = sources
+    tx.loc[1, "datetime"] = pd.Timestamp("2026-09-10", tz="UTC")
+    result = invoke(start_date="2026-09-03", forecast_period=2, period_unit="weeks")
+    assert result["period_start"] == "2026-09-03"
+    assert result["period_end"] == "2026-09-10"
+    assert result["horizon_days"] == 14
+
+
+def test_invalid_history_stops_before_forecasting(sources, monkeypatch):
+    forecast = Mock()
+    monkeypatch.setattr(purchasing, "expected_demand_for_pairs", forecast)
+    with pytest.raises(ToolException, match="Sales data is available"):
+        invoke(end_date="2026-09-02")
+    forecast.assert_not_called()
+
+
+def test_unknown_branch_stops_before_forecasting(sources, monkeypatch):
+    forecast = Mock()
+    monkeypatch.setattr(purchasing, "expected_demand_for_pairs", forecast)
+    with pytest.raises(ToolException, match="Unknown branch.*Riyadh"):
+        invoke(target_branch_id="الرياض")
+    forecast.assert_not_called()
+
+
+def test_tool_persists_exact_output_as_draft(sources):
+    output = purchasing.propose_purchase_request.invoke({"forecast_period": 1})
+    with sqlite3.connect(db.DB_PATH) as connection:
+        row = connection.execute("SELECT id, version, status, payload FROM proposals").fetchone()
+    assert row == ("P-0001", 1, "draft", output)
+    assert db.get_orders() == db.get_transfers() == []

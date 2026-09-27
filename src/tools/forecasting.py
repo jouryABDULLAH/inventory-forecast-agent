@@ -19,7 +19,11 @@ def forecast_demand(
     start_date: str | None = None,
     end_date: str | None = None,
     period_unit: Literal["days", "weeks", "months"] = "days",
-    month: str | None = None,
+    month: Annotated[str | None, Field(
+        description="Set when the user names a calendar month (e.g. 'أكتوبر', 'October'). "
+                    "For a single named future month, explicitly set target_coverage_period=1 "
+                    "and period_unit='months'. Never use this for historical sales dates."
+    )] = None,
 ) -> str:
     """Estimate unit demand from historical daily net sales and a required future horizon.
     Use for analysis questions only.
@@ -33,8 +37,10 @@ def forecast_demand(
     Ask for a future period if missing; never invent a target coverage period.
     Pass the user's count as target_coverage_period and unit as period_unit.
     Days are unchanged; weeks multiply by 7; months default to 30 days each.
-    Optional month accepts English names/abbreviations (case-insensitive), only for
-    months: February/Feb uses 28 days, April 30, January 31, etc. February always
+    Optional month accepts English names/abbreviations (case-insensitive) or Arabic
+    names with an optional 'شهر' prefix, only with period_unit='months'. For one named
+    future month, explicitly pass target_coverage_period=1 and period_unit='months'.
+    February/Feb uses 28 days, April 30, January 31, etc. February always
     uses 28; multiple months repeat that length, not successive calendar months.
     All forecasts use average DAILY units multiplied by the converted day count.
     start_date and end_date select the HISTORICAL period used to calculate average daily units sold.

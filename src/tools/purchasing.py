@@ -1,4 +1,4 @@
-"""Read-only purchase proposals after redistribution."""
+"""Save draft purchase proposals after redistribution without changing inventory."""
 
 import json
 from typing import Annotated, Literal
@@ -12,8 +12,10 @@ from src.domain.inventory import filter_inventory, find_slow_moving_items
 from src.domain.sales import resolve_dates
 from src.service.data import load_transactions
 from src.service.db import get_inventory_state as load_inventory
+from src.service.db import save_proposal
 from src.tools import presenters
 from src.tools._progress import report_progress
+from src.tools._scope import validate_scope
 
 
 @tool()
@@ -25,8 +27,9 @@ def propose_purchase_request(
     end_date: str | None = None,
     period_unit: Literal["days", "weeks", "months"] = "days",
     month: Annotated[str | None, Field(
-    description="English month name (e.g. 'october') when the user names a specific month. "
-                "Then forecast_period=1, period_unit='months'."
+            description="Set when the user names a calendar month (e.g. 'أكتوبر', 'October'). "
+                        "For a single named future month, explicitly set forecast_period=1 "
+                        "and period_unit='months'. Never use this for historical sales dates."
     )] = None,
 ) -> str:
     """Propose stock replenishment for a future horizon.
@@ -34,16 +37,22 @@ def propose_purchase_request(
 
     Step 1: covers shortages by transferring surplus stock between branches.
     Step 2: proposes purchase orders only for what transfers could not cover.
-    Read-only: nothing is executed; the proposal requires user approval.
+    Saves a draft with proposal_id and version. No transfers or orders are executed,
+    and inventory is unchanged. Saving the draft does not require approval.
 
     Args:
     - forecast_period: required future horizon. Ask the user if missing.
     - period_unit / month: unit of forecast_period.
+      month accepts English names/abbreviations or Arabic names (optional 'شهر' prefix).
+      For one named future month, explicitly pass forecast_period=1 and period_unit='months'.
+      Named months use fixed non-leap-year lengths; multiples repeat that length.
     - target_branch_id: branch to replenish. Other branches can still send it stock.
     - product_id: limit to one product.
     - start_date / end_date: historical sales period used for demand (YYYY-MM-DD).
+      Omitted endpoints use full dataset bounds; dates outside those bounds are rejected.
 
     Output notes:
+    - period_start / period_end are the resolved historical dates; horizon_days is future coverage.
     - Quantities are whole units. basis explains each purchase quantity.
     - Incoming stock is assumed to arrive within the horizon.
     - Empty purchase_orders means no purchase is needed.
@@ -52,14 +61,14 @@ def propose_purchase_request(
         # 1. Load each source once.
         report_progress("1. جارٍ تحميل بيانات المبيعات والمخزون…")
         transactions, inventory = load_transactions(), load_inventory()
+        validate_scope(inventory, target_branch_id, product_id)
 
         # 2. Prepare all branches for the requested SKU; donors remain in scope.
         report_progress("2. جارٍ تحديد المنتجات والفروع وفترة التحليل…")
         stock_balance.validate_inventory_pairs(inventory)
         horizon_days = coverage_days(forecast_period, period_unit, month)
         stock = filter_inventory(inventory, product_id=product_id)
-        if not stock.empty:
-            start_date, end_date = resolve_dates(transactions, start_date, end_date)
+        start_date, end_date = resolve_dates(transactions, start_date, end_date)
 
         # 3. Forecast demand for every eligible inventory pair.
         report_progress("3. جارٍ تقدير الطلب المتوقع بناءً على المبيعات السابقة…")
@@ -100,13 +109,13 @@ def propose_purchase_request(
             imbalances=assessment["imbalances"], # type: ignore
             horizon_days=horizon_days,
             branch=target_branch_id,
+            period_start=start_date,
+            period_end=end_date,
         )
-        return json.dumps(payload, ensure_ascii=False)
+        
+        report_progress(
+            "جار حفظ المقترح ..."
+        )
+        return json.dumps(save_proposal(payload), ensure_ascii=False, allow_nan=False)
     except ValueError as exc:
         raise ToolException(str(exc)) from exc
-
-
-
-# @tool()
-# def execute_purchase_request():
-#     pass

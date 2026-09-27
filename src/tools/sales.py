@@ -11,6 +11,7 @@ from src.domain.products import product_names_by_sku
 from src.service.data import load_transactions
 from src.service.db import get_inventory_state as load_inventory
 from src.tools._progress import report_progress
+from src.tools._scope import validate_scope
 
 
 @tool()
@@ -35,8 +36,10 @@ def get_sales_breakdown(
     """
     try:
         report_progress("جارٍ مقارنة المبيعات وترتيبها…")
+        transactions = load_transactions()
+        validate_scope(transactions, branch_id, product_id)
         result = sales.sales_breakdown(
-            load_transactions(),
+            transactions,
             group_by,
             metric,
             start_date,
@@ -54,6 +57,7 @@ def _calculate(function, start_date, end_date, branch_id, product_id):
     """Keep data access, date inference and recoverable error handling at the tool boundary."""
     try:
         transactions = load_transactions()
+        validate_scope(transactions, branch_id, product_id)
         start_date, end_date = sales.resolve_dates(transactions, start_date, end_date)
         result = function(transactions, start_date, end_date, branch_id, product_id)
         return result, start_date, end_date, product_names_by_sku(transactions).get(product_id)

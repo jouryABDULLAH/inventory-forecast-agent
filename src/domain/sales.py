@@ -70,13 +70,17 @@ def sales_breakdown(
 def resolve_dates(
     transactions: pd.DataFrame, start_date: str | None, end_date: str | None
 ) -> tuple[str, str]:
-    """Fill missing endpoints from full dataset bounds, before any identifier filtering."""
-    if transactions.empty and (start_date is None or end_date is None):
-        raise ValueError("No history to infer dates; provide start_date and end_date.")
-    return (
-        start_date or transactions["datetime"].min().date().isoformat(),
-        end_date or transactions["datetime"].max().date().isoformat(),
-    )
+    """Resolve and validate history against full dataset bounds, before filtering."""
+    if transactions.empty:
+        raise ValueError("No sales history is available to resolve the historical period.")
+    data_start = transactions["datetime"].min().date().isoformat()
+    data_end = transactions["datetime"].max().date().isoformat()
+    start_date = data_start if start_date is None else start_date
+    end_date = data_end if end_date is None else end_date
+    _date_range(start_date, end_date)
+    if start_date < data_start or end_date > data_end:
+        raise ValueError(f"Sales data is available from {data_start} to {data_end} only.")
+    return start_date, end_date
 
 
 def _date_range(start_date: str, end_date: str) -> tuple[pd.Timestamp, pd.Timestamp, int]:
@@ -104,6 +108,7 @@ def filter_sales(
     Omitted identifiers include all branches/products. IDs match exactly and
     preserve leading zeros. Input must already follow the canonical schema.
     """
+    start_date, end_date = resolve_dates(transactions, start_date, end_date)
     start, end, _ = _date_range(start_date, end_date)
 
     # a boolean filter for transactions whose calendar date falls within [start, end]
@@ -129,7 +134,7 @@ def calculate_daily_units_average(
     Zero-sales days count.
     No matches returns 0.0. With omitted filters, this is the combined daily
     average across selected branches/products, not an average per group.
-    Assumes the source covers the requested period.
+    Dates must stay within the full source dataset's historical bounds.
     """
     _, _, day_count = _date_range(start_date, end_date)
     sales = filter_sales(transactions, start_date, end_date, branch_id, product_id)
@@ -161,6 +166,7 @@ def calculate_weekly_units_average(
     sales count as zero. A range with no complete week is rejected. Omitted
     filters combine the selected branches/products.
     """
+    start_date, end_date = resolve_dates(transactions, start_date, end_date)
     start, end, _ = _date_range(start_date, end_date)
     first_sunday = start + timedelta(days=(6 - start.weekday()) % 7)
     last_saturday = end - timedelta(days=(end.weekday() - 5) % 7)
@@ -202,7 +208,7 @@ def summarize_sales(
     revenue = float((selected["quantity"] * selected["unit_price"]).sum())
     first_sunday = start + timedelta(days=(6 - start.weekday()) % 7)
     weekly_average = (
-        calculate_weekly_units_average(selected, start_date, end_date)
+        calculate_weekly_units_average(transactions, start_date, end_date, branch_id, product_id)
         if first_sunday + timedelta(days=6) <= end
         else None
     )

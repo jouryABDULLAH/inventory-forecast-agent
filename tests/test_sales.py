@@ -64,9 +64,10 @@ def test_single_day_and_empty_selection(transactions):
         sales.calculate_daily_units_average(transactions, "2026-09-01", "2026-09-01", "01", "001")
         == 14
     )
-    assert sales.calculate_daily_units_average(transactions, "2026-08-01", "2026-08-07") == 0
+    assert sales.calculate_daily_units_average(transactions, "2026-09-06", "2026-09-07") == 0
     assert (
-        sales.calculate_weekly_units_average(transactions.iloc[:0], "2026-08-30", "2026-09-05") == 0
+        sales.calculate_weekly_units_average(transactions, "2026-08-30", "2026-09-05", "missing")
+        == 0
     )
 
 
@@ -80,11 +81,14 @@ def test_weekly_average_uses_complete_sunday_saturday_buckets(transactions):
 
 
 def test_weekly_average_counts_complete_zero_sales_weeks(transactions):
-    # SKU 002 has 60 units in the first week and zero in the next three.
+    # SKU 002 has 60 units in the first week and zero in the next two.
     result = sales.calculate_weekly_units_average(
-        transactions, "2026-08-30", "2026-09-26", "01", "002"
+        transactions, "2026-08-30", "2026-09-19", "01", "002"
     )
-    assert result == 15
+    assert result == 20
+    assert sales.summarize_sales(
+        transactions, "2026-08-30", "2026-09-19", "01", "002"
+    )["average_weekly_units_sold"] == 20
 
 
 def test_weekly_average_rejects_range_without_complete_week(transactions):
@@ -177,7 +181,7 @@ def test_summary_distinct_transactions_and_revenue_rounding(transactions):
 def test_summary_weekly_partial_edges_and_zero_matches(transactions):
     result = sales.summarize_sales(transactions, "2026-08-31", "2026-09-21", "01", "001")
     assert result["average_weekly_units_sold"] == 14  # Sep 6-12 and Sep 13-19
-    empty = sales.summarize_sales(transactions, "2026-08-23", "2026-09-19", "missing")
+    empty = sales.summarize_sales(transactions, "2026-08-30", "2026-09-19", "missing")
     assert all(value == 0 for key, value in empty.items() if key not in ("start_date", "end_date"))
 
 
@@ -187,9 +191,9 @@ def test_summary_tool_loads_once_and_is_registered(monkeypatch, transactions):
     loader = Mock(return_value=transactions)
     monkeypatch.setattr(sales_tools, "load_transactions", loader)
     tool = next(tool for tool in get_tools() if tool.name == "get_sales_summary")
-    result = json.loads(tool.invoke({"start_date": "2026-08-23", "end_date": "2026-09-19"}))
+    result = json.loads(tool.invoke({"start_date": "2026-08-30", "end_date": "2026-09-19"}))
     loader.assert_called_once_with()
-    assert result["average_weekly_units_sold"] == 957 / 4
+    assert result["average_weekly_units_sold"] == 957 / 3
     json.dumps(result, allow_nan=False)
 
 
@@ -200,3 +204,35 @@ def test_week_boundaries_include_sunday_and_saturday(transactions):
     )
     with pytest.raises(ValueError, match="complete Sunday-Saturday"):
         sales.calculate_weekly_units_average(transactions, "2026-08-31", "2026-09-06")
+
+
+@pytest.mark.parametrize("start,end", [
+    ("2026-08-29", None), (None, "2026-09-22"),
+    ("2026-08-01", "2026-08-07"), ("2026-10-01", "2026-10-07"),
+])
+def test_resolve_dates_rejects_outside_history(transactions, start, end):
+    with pytest.raises(ValueError, match="2026-08-30 to 2026-09-21 only"):
+        sales.resolve_dates(transactions, start, end)
+
+
+def test_resolved_dates_and_empty_history(transactions):
+    assert sales.resolve_dates(transactions, None, None) == ("2026-08-30", "2026-09-21")
+    assert sales.resolve_dates(transactions, "2026-09-01", None) == ("2026-09-01", "2026-09-21")
+    assert sales.resolve_dates(transactions, None, "2026-09-01") == ("2026-08-30", "2026-09-01")
+    with pytest.raises(ValueError, match="No sales history"):
+        sales.resolve_dates(transactions.iloc[:0], "2026-09-01", "2026-09-02")
+
+
+@pytest.mark.parametrize("function", [
+    sales.filter_sales, sales.calculate_daily_units_average,
+    sales.calculate_weekly_units_average, sales.summarize_sales,
+])
+def test_direct_calculations_reject_outside_dates(transactions, function):
+    with pytest.raises(ValueError, match="Sales data is available"):
+        function(transactions, "2026-08-30", "2026-09-22")
+
+
+def test_unknown_branch_is_not_reported_as_zero_sales(monkeypatch, transactions):
+    monkeypatch.setattr(sales_tools, "load_transactions", lambda: transactions)
+    with pytest.raises(ToolException, match="Unknown branch.*01, 02"):
+        sales_tools.get_sales_summary.invoke({"branch_id": "الرياض"})

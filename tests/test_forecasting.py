@@ -20,6 +20,10 @@ from src.tools import forecasting, get_tools, inventory
         (2, "months", " FEBRUARY ", 56),
         (1, "months", "April", 30),
         (1, "months", "Jan", 31),
+        (1, "months", "أكتوبر", 31),
+        (1, "months", " شهر أكتوبر ", 31),
+        (1, "months", "فبراير", 28),
+        (2, "months", "أبريل", 60),
     ],
 )
 def test_period_conversion(period, unit, month, days):
@@ -30,8 +34,10 @@ def test_period_conversion(period, unit, month, days):
     "unit, month",
     [
         ("years", None),
+        ("years", "October"),
         ("weeks", "Feb"),
         ("days", "Jan"),
+        ("days", "أكتوبر"),
         ("months", "unknown"),
     ],
 )
