@@ -1,4 +1,4 @@
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from src.state import TaskContext
 
@@ -23,3 +23,14 @@ class ChatDecision(BaseModel):
         "explicit email intent, recipient, and proposal ID when known. "
         "Use null for a direct reply."
     ))
+
+    @model_validator(mode="after")
+    def validate_decision(self):
+        if self.needs_work:
+            if self.task is None or not self.task["request"].strip():
+                raise ValueError("A delegated decision requires a non-empty task request.")
+            if self.reply is not None:
+                raise ValueError("A delegated decision must not include a direct reply.")
+        elif not self.reply or not self.reply.strip() or self.task is not None:
+            raise ValueError("A direct decision requires a non-empty reply and no task.")
+        return self

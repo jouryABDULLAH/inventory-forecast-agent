@@ -1,6 +1,6 @@
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class ToolResult(BaseModel):
@@ -12,12 +12,16 @@ class ToolResult(BaseModel):
     tool_name: str = Field(
         description="Name of the tool that was called."
     )
+    status: Literal["success", "error"] = Field(
+        description="Status collected from the actual tool message, not inferred by the model."
+    )
     output: Any = Field(
         description="Actual tool output collected by code, not recreated by the model."
     )
 
 
-class SpecialistResult(BaseModel):
+class SpecialistReport(BaseModel):
+    """Model-written explanation only; authoritative tool outputs are attached by code."""
     
     model_config = ConfigDict(extra="forbid")
     
@@ -27,15 +31,26 @@ class SpecialistResult(BaseModel):
     summary: str = Field(
         description="Brief explanation grounded in the actual tool results."
     )
-    data: dict[str, Any] = Field( # structured results like proposal info
-        description="Exact structured tool results, preserving IDs, quantities, and outcomes."
-    )
-    tool_results: list[ToolResult] = Field(
-        default_factory=list,
-        description="Tool results collected during the current specialist invocation, "
-        "in message order. Repeated calls to the same tool remain separate entries."
-    )
     question: str | None = Field(
         default=None,
         description="Question for the user when status is needs_input; otherwise null."
+    )
+
+    @model_validator(mode="after")
+    def validate_question(self):
+        if self.status == "needs_input":
+            if not self.question or not self.question.strip():
+                raise ValueError("needs_input requires a non-empty question.")
+        elif self.question is not None:
+            raise ValueError("question must be null unless status is needs_input.")
+        return self
+
+
+class SpecialistResult(SpecialistReport):
+    """Graph-facing result with tool messages attached by the node wrapper."""
+
+    tool_results: list[ToolResult] = Field(
+        default_factory=list,
+        description="Authoritative tool results collected by code during this invocation, "
+        "in message order, preserving repeated calls."
     )
