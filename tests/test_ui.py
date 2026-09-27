@@ -68,6 +68,76 @@ def test_dashboard_reads_seeded_state_without_fake_records(client):
     assert data["total_orders"] == data["transfers_count"] == 0
     assert data["orders"] == data["transfers"] == []
     assert data["inventory"][0]["current_stock"] == 100
+
+
+def test_proposals_view_returns_saved_details_newest_first(client):
+    assert client.get('/api/proposals').json() == []
+    payload = dict(branch_scope='Riyadh', horizon_days=14, period_start='2026-09-01',
+                   period_end='2026-09-10', transfers=[], purchase_orders=[])
+    first = ui.db.save_proposal(payload)
+    second = ui.db.save_proposal(payload)
+    rows = client.get('/api/proposals').json()
+    assert [row['id'] for row in rows] == [second['proposal_id'], first['proposal_id']]
+    assert rows[0]['payload'] == second
+    assert rows[0]['version'] == 1 and rows[0]['status'] == 'draft'
+    assert client.get('/api/orders').json() == []
+
+
+def test_transfers_endpoint_returns_saved_rows(client, monkeypatch):
+    assert client.get('/api/transfers').json() == []
+    rows = [dict(id=1, proposal_id='P-0001', product_name='Rice', sku='X',
+                 from_branch='Riyadh', to_branch='Qassim', quantity=10, status='pending')]
+    monkeypatch.setattr(ui.db, 'get_transfers', lambda: rows)
+    assert client.get('/api/transfers').json() == rows
+
+
+@pytest.mark.parametrize('decision', ['approved', 'transfers_only', 'rejected'])
+def test_proposal_approval_api_round_trip(client, monkeypatch, decision):
+    import sqlite3
+
+    from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
+    from langchain_core.messages import AIMessage
+    from langgraph.checkpoint.memory import InMemorySaver
+
+    from src.config import Settings
+    from src.graph import build_graph
+    from src.tools.execution import execute_proposal
+
+    with sqlite3.connect(ui.db.DB_PATH) as connection:
+        connection.execute("INSERT INTO inventory_state VALUES ('Qassim','X',0,0,0,'now')")
+    saved = ui.db.save_proposal(dict(
+        branch_scope='Qassim', horizon_days=14, period_start='2026-09-01',
+        period_end='2026-09-10',
+        transfers=[dict(sku='X', product='Rice', from_branch='Riyadh',
+                        to_branch='Qassim', quantity=10)],
+        purchase_orders=[dict(branch='Qassim', sku='X', product='Rice', quantity=20)],
+    ))
+
+    class Model(FakeMessagesListChatModel):
+        def bind_tools(self, tools, **kwargs):
+            return self
+
+    graph = build_graph(model=Model(responses=[
+        AIMessage(content='', tool_calls=[dict(name='execute_proposal',
+            args={'proposal_id': saved['proposal_id']}, id='execute')]),
+        AIMessage(content='Decision processed.'),
+    ]), tools=[execute_proposal], settings=Settings(_env_file=None),
+        checkpointer=InMemorySaver())
+    monkeypatch.setattr(ui, 'get_agent', lambda: graph)
+    response = client.post('/api/chat', json={'prompt': 'Execute', 'stream': True})
+    review = json.loads(response.text.splitlines()[-1])['data']
+    assert review['interrupt']['transfers'] == saved['transfers']
+    assert review['interrupt']['orders'] == saved['purchase_orders']
+    assert ui.db.get_transfers() == ui.db.get_orders() == []
+    args = dict(session_id=review['session_id'], interrupt_id=review['interrupt_id'],
+                decision=decision)
+    resumed = client.post('/api/chat', json=args)
+    assert resumed.status_code == 200
+    assert 'interrupt' not in resumed.json()
+    assert ui.db.get_proposal(saved['proposal_id'])['status'] == {
+        'approved': 'executed', 'transfers_only': 'transfers_executed', 'rejected': 'rejected',
+    }[decision]
+    assert client.post('/api/chat', json=args).status_code == 409
     page = client.get("/").text
     assert 'id="dashboard-tab"' in page
     assert "Example row - not saved." in page
@@ -267,11 +337,28 @@ def test_tool_progress_streams_through_nested_agent(client, monkeypatch, tool_na
     response = client.post("/api/chat", json={"prompt": "Propose purchases", "stream": True})
     assert response.headers["content-type"].startswith("application/x-ndjson")
     events = [json.loads(line) for line in response.text.splitlines()]
-    count = 7 if tool_name == "propose_purchase_request" else 1
+    count = 8 if tool_name == "propose_purchase_request" else 1
     assert [event["type"] for event in events] == ["session", *(["progress"] * count), "result"]
-    if count == 7:
-        assert [event["data"][0] for event in events[1:-1]] == list("1234567")
+    if count == 8:
+        assert [event["data"][0] for event in events[1:8]] == list("1234567")
+        assert events[8]["data"] == "جار حفظ المقترح ..."
     else:
         assert events[1]["data"] == "جارٍ جلب بيانات المخزون…"
     assert events[-1]["data"]["reply_html"] == "<p><strong>Proposal ready</strong></p>\n"
     assert not ui.SESSIONS[events[0]["data"]["session_id"]]["busy"]
+
+def test_dashboard_analysis_api(client, monkeypatch):
+    import pandas as pd
+    from src.service import data
+    calls = []
+    def transactions():
+        calls.append(True)
+        return pd.DataFrame({'datetime':pd.to_datetime(['2026-09-01'],utc=True),
+                             'branch':['Riyadh'],'sku':['X'],'quantity':[10.]})
+    monkeypatch.setattr(data,'load_transactions',transactions)
+    response=client.get('/api/dashboard/analysis')
+    assert response.status_code==200
+    assert len(calls)==1
+    assert response.json()['kpis']['deficits']==1
+    assert client.get('/api/dashboard/analysis?end_date=2026-09-20').status_code==422
+    assert client.get('/dashboard.js').status_code==200

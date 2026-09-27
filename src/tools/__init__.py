@@ -3,6 +3,7 @@
 from langchain_core.tools import BaseTool
 
 from src.tools.email import send_email
+from src.tools.execution import execute_proposal
 from src.tools.forecasting import forecast_demand
 from src.tools.inventory import calculate_stock_coverage, query_inventory
 from src.tools.overview import get_data_overview
@@ -34,5 +35,6 @@ def get_tools() -> list[BaseTool]:
         find_stock_imbalances, # analysis
         # recommend_redistribution, # propose - workflow
         propose_purchase_request, # propose -  workflow
+        execute_proposal,
         send_email, # execute
     ]

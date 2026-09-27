@@ -11,7 +11,7 @@ from threading import Lock
 from time import perf_counter
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse, StreamingResponse
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
@@ -72,7 +72,7 @@ class ChatRequest(BaseModel):
     prompt: str | None = Field(default=None, max_length=4000)
     session_id: str | None = Field(default=None, max_length=128)
     reset: bool = False
-    decision: Literal["approved", "rejected"] | None = None
+    decision: Literal["approved", "transfers_only", "rejected"] | None = None
     interrupt_id: str | None = None
 
     @model_validator(mode="after")
@@ -97,6 +97,11 @@ def index():
     )
 
 
+@app.get("/dashboard.js", include_in_schema=False)
+def dashboard_script():
+    return FileResponse(Path(__file__).with_name("dashboard.js"), media_type="text/javascript")
+
+
 @app.get("/api/dashboard")
 def dashboard():
     inventory, transfers, orders = db.get_inventory_state(), db.get_transfers(), db.get_orders()
@@ -111,9 +116,34 @@ def dashboard():
     }
 
 
+@app.get("/api/dashboard/analysis")
+def dashboard_analysis(branch_id: str | None = None, product_id: str | None = None,
+                       forecast_period: int = Query(default=14, gt=0),
+                       start_date: str | None = None, end_date: str | None = None):
+    from src.service.data import load_transactions
+    from ui.dashboard import build_dashboard
+
+    try:
+        return build_dashboard(load_transactions(), db.get_inventory_state(),
+                               db.get_proposals(), db.get_orders(), db.get_transfers(),
+                               branch_id, product_id, forecast_period, start_date, end_date)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
 @app.get("/api/orders")
 def orders():
     return db.get_orders()
+
+
+@app.get("/api/transfers")
+def transfers():
+    return db.get_transfers()
+
+
+@app.get("/api/proposals")
+def proposals():
+    return db.get_proposals()
 
 
 @app.post("/api/chat")
