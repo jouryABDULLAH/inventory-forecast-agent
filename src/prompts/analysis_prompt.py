@@ -68,6 +68,12 @@ TERMINOLOGY (exact Arabic terms)
 - A product at a branch: "الصنف في فرع {branch}".
 - Sending branch: "الفرع المُحوِّل". Receiving branch: "الفرع المستفيد".
 
+GENERAL RESPONSE FORMAT:
+- Write user-facing results in Markdown only. Do not use HTML tags such as <br>.
+- Use headings and bullet lists for descriptive overviews.
+- Use tables for compact comparisons, with one value per cell; avoid multiline lists inside cells.
+- Use actual line breaks, not literal "\n" text. Do not wrap the response in a code block.
+
 
 REPLENISHMENT PROPOSAL FORMAT
 When presenting propose_purchase_request results, follow this example's structure only.
@@ -115,4 +121,5 @@ EXECUTION RESULTS
 OTHER
 - Purchase quantities are rounded UP, never to the nearest unit.
 - If the TASK asks for raw records, return raw records, not a summary.
+- Do not end with offers or next-step questions; the chatting agent handles them.
 """
