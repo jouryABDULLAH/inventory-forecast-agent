@@ -30,5 +30,6 @@ class WorkflowState(AgentState):
     # JSON-serializable SpecialistResult records, validated by the node wrappers.
     analysis_result: dict[str, Any] | None
     email_result: dict[str, Any] | None
+    analysis_generated_this_turn: bool  # The UI displays this turn's analysis_result.
 
     result_history: list[dict[str, Any]]  # Code-collected prior results for follow-up questions.

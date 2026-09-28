@@ -20,16 +20,13 @@ class ToolResult(BaseModel):
     )
 
 
-class SpecialistReport(BaseModel):
-    """Model-written explanation only; authoritative tool outputs are attached by code."""
+class SpecialistClassification(BaseModel):
+    """Reporter classification; it does not generate or rewrite the analysis text."""
     
     model_config = ConfigDict(extra="forbid")
     
     status: Literal["completed", "needs_input", "failed"] = Field(
         description="Whether the assigned task finished, needs user input, or failed."
-    )
-    summary: str = Field(
-        description="Brief explanation grounded in the actual tool results."
     )
     question: str | None = Field(
         description="Question for the user when status is needs_input; otherwise null."
@@ -43,6 +40,14 @@ class SpecialistReport(BaseModel):
         elif self.question is not None:
             raise ValueError("question must be null unless status is needs_input.")
         return self
+
+
+class SpecialistReport(SpecialistClassification):
+    """Classification plus the original analysis text or a code-built email summary."""
+
+    summary: str = Field(
+        description="Original specialist explanation, preserved by code."
+    )
 
 
 class SpecialistResult(SpecialistReport):
