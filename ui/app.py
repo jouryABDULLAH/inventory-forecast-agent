@@ -2,6 +2,7 @@
 
 import json
 import logging
+import re
 import secrets
 from collections import OrderedDict
 from contextlib import asynccontextmanager
@@ -25,6 +26,20 @@ SESSIONS = OrderedDict()
 LOCK, INIT_LOCK = Lock(), Lock()
 TRACER_PROVIDER = None
 MARKDOWN = MarkdownIt("js-default", {"html": False, "linkify": False}).disable("image")
+
+
+def _line_break(state, silent):
+    """Accept only bare break tags; leave other HTML escaped and code unchanged."""
+    match = re.match(r"<br\s*/?>", state.src[state.pos:state.posMax], re.IGNORECASE)
+    if not match:
+        return False
+    if not silent:
+        state.push("hardbreak", "br", 0)
+    state.pos += match.end()
+    return True
+
+
+MARKDOWN.inline.ruler.before("html_inline", "plain_br", _line_break)
 
 
 @cache
@@ -218,6 +233,11 @@ def chat(request: ChatRequest):
                 reply = result["messages"][-1].text
                 data = {"session_id": session_id, "reply": reply,
                         "reply_html": MARKDOWN.render(reply)}
+                if result.get("analysis_generated_this_turn"):
+                    analysis = result["analysis_result"]
+                    data["analysis_result"] = analysis
+                    # summary is the full analysis text, including any clarification question.
+                    data["analysis_html"] = MARKDOWN.render(analysis["summary"])
             yield {"type": "result", "data": data}
         except Exception as exc:
             logger.exception("Chat request failed")

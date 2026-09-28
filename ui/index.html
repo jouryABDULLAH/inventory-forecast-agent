@@ -427,7 +427,13 @@ async function request(body) {
 function handle(data) {
   session = data.session_id; $('status').textContent = '';
   const active = tabs.find(name => name !== 'chat' && !$(name + '-panel').hidden); if (active) selectTab(active);
-  if (!data.interrupt) {message('assistant', data.reply, data.reply_html, data.messageElement); return;}
+  if (!data.interrupt) {
+    // Analysis first, then any accompanying reply; tool_results stay out of the message.
+    const analysis = data.analysis_result?.summary ?? '';
+    message('assistant', [analysis, data.reply].filter(Boolean).join('\n\n'),
+            (data.analysis_html ?? '') + data.reply_html, data.messageElement);
+    return;
+  }
   const item = message('assistant', data.interrupt.message, null, data.messageElement);
   const details = document.createElement('div'), actions = document.createElement('div');
   if (data.interrupt.kind === 'proposal') {
