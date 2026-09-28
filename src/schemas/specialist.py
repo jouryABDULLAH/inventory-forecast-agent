@@ -32,7 +32,6 @@ class SpecialistReport(BaseModel):
         description="Brief explanation grounded in the actual tool results."
     )
     question: str | None = Field(
-        default=None,
         description="Question for the user when status is needs_input; otherwise null."
     )
 

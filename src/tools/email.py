@@ -8,7 +8,7 @@ from src.service import gmail
 from src.tools._progress import report_progress
 
 
-@tool()
+@tool(return_direct=True)
 def send_email(recipient_email: str, subject: str, content: str) -> str:
     """Email a result to the specified recipients when requested by the user.
 

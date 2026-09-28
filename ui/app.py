@@ -13,8 +13,6 @@ from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse, StreamingResponse
-from langgraph.checkpoint.memory import InMemorySaver
-from langgraph.types import Command
 from markdown_it import MarkdownIt
 from pydantic import BaseModel, Field, model_validator
 from starlette.concurrency import run_in_threadpool
@@ -35,6 +33,7 @@ def get_agent():
     from src.tracing import setup_tracing
 
     TRACER_PROVIDER = setup_tracing()
+    from langgraph.checkpoint.memory import InMemorySaver
     from src.graph import build_graph
 
     return build_graph(checkpointer=InMemorySaver())
@@ -188,6 +187,8 @@ def chat(request: ChatRequest):
             ready = perf_counter()
             payload = {"messages": [("user", request.prompt.strip())]} if request.prompt else None
             if request.decision:
+                from langgraph.types import Command
+
                 payload = (
                     None if session.get("retry_decision") else Command(resume=request.decision)
                 )

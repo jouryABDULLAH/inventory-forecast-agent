@@ -6,7 +6,6 @@ from langchain_core.language_models import BaseChatModel
 from langgraph.graph.state import CompiledStateGraph
 
 
-from langchain.agents.structured_output import ToolStrategy
 from src.schemas.chatting import ChatDecision
 
 from src.middlewares.tool_errors import ToolErrorMiddleware
@@ -20,7 +19,7 @@ def chat_agent(model: BaseChatModel) -> CompiledStateGraph:
         tools=[],
         system_prompt=CHATTING_PROMPT,
         state_schema=AgentState,
-        response_format=ToolStrategy(ChatDecision),
+        response_format=ChatDecision,
         name="chatting",
         middleware=[ToolErrorMiddleware()],
     )

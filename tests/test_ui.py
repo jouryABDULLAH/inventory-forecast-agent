@@ -1,3 +1,4 @@
+from workflow_helpers import analysis_flow
 """API behavior without provider calls or trace export."""
 
 import json
@@ -95,7 +96,7 @@ def test_transfers_endpoint_returns_saved_rows(client, monkeypatch):
 def test_proposal_approval_api_round_trip(client, monkeypatch, decision):
     import sqlite3
 
-    from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
+    from workflow_helpers import ScriptedModel
     from langchain_core.messages import AIMessage
     from langgraph.checkpoint.memory import InMemorySaver
 
@@ -113,15 +114,15 @@ def test_proposal_approval_api_round_trip(client, monkeypatch, decision):
         purchase_orders=[dict(branch='Qassim', sku='X', product='Rice', quantity=20)],
     ))
 
-    class Model(FakeMessagesListChatModel):
+    class Model(ScriptedModel):
         def bind_tools(self, tools, **kwargs):
             return self
 
-    graph = build_graph(model=Model(responses=[
+    graph = build_graph(model=Model(responses=analysis_flow(
         AIMessage(content='', tool_calls=[dict(name='execute_proposal',
             args={'proposal_id': saved['proposal_id']}, id='execute')]),
-        AIMessage(content='Decision processed.'),
-    ]), tools=[execute_proposal], settings=Settings(_env_file=None),
+        text='Decision processed.', proposal_id=saved['proposal_id'],
+    )), tools=[execute_proposal], settings=Settings(_env_file=None),
         checkpointer=InMemorySaver())
     monkeypatch.setattr(ui, 'get_agent', lambda: graph)
     response = client.post('/api/chat', json={'prompt': 'Execute', 'stream': True})
@@ -291,7 +292,7 @@ def test_invalid_approval_and_orders_endpoint(client):
 @pytest.mark.parametrize("tool_name", ["propose_purchase_request", "query_inventory"])
 def test_tool_progress_streams_through_nested_agent(client, monkeypatch, tool_name):
     import pandas as pd
-    from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
+    from workflow_helpers import ScriptedModel
     from langchain_core.messages import AIMessage
     from langgraph.checkpoint.memory import InMemorySaver
 
@@ -299,7 +300,7 @@ def test_tool_progress_streams_through_nested_agent(client, monkeypatch, tool_na
     from src.graph import build_graph
     from src.tools import inventory, purchasing
 
-    class Model(FakeMessagesListChatModel):
+    class Model(ScriptedModel):
         def bind_tools(self, tools, **kwargs):
             return self
 
@@ -324,10 +325,10 @@ def test_tool_progress_streams_through_nested_agent(client, monkeypatch, tool_na
     )
     graph = build_graph(
         model=Model(
-            responses=[
+            responses=analysis_flow(
                 AIMessage(content="", tool_calls=[{"name": tool_name, "args": args, "id": "p1"}]),
-                AIMessage(content="**Proposal ready**"),
-            ]
+                text="**Proposal ready**",
+            )
         ),
         tools=[tool],
         settings=Settings(_env_file=None),

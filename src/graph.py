@@ -1,19 +1,87 @@
-"""Single create_agent loop with tools and optional conversation checkpoints."""
+"""Four-node conversation workflow with isolated specialist tool loops."""
 
+import json
 from collections.abc import Sequence
 
 from langchain_core.language_models import BaseChatModel
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import BaseTool
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 
+from src.agents.analysis import analysis_agent
+from src.agents.chatting import chat_agent
+from src.agents.email import email_agent
+from src.agents.orchestrator import orchestrator_agent
 from src.config import Settings
 from src.model import create_model
-from src.agents.agent import inventory_agent
-from src.state import AgentState
-from src.tools import get_tools
+from src.schemas.chatting import ChatDecision
+from src.schemas.orchestrator import OrchestratorDecision
+from src.schemas.specialist import SpecialistReport, SpecialistResult, ToolResult
+from src.state import WorkflowState
+
+
+def _context(state: WorkflowState, phase: str) -> HumanMessage:
+    """Pass explicit workflow context without polluting user-visible history."""
+    fields = ("task", "specialist_instruction", "analysis_result", "email_result", "result_history")
+    context = {key: state.get(key) for key in fields}
+    context["phase"] = phase
+    return HumanMessage(
+        content=json.dumps(
+            context, ensure_ascii=False, default=lambda value: value.model_dump(mode="json")
+        )
+    )
+
+
+def _specialist_result(result: dict, name: str) -> SpecialistResult:
+    calls = {
+        call["id"]: call["name"]
+        for message in result["messages"]
+        if isinstance(message, AIMessage)
+        for call in message.tool_calls
+    }
+    outputs = []
+    for message in result["messages"]:
+        if not isinstance(message, ToolMessage):
+            continue
+        tool_name = calls.get(message.tool_call_id, message.name)
+        output = message.content
+        if isinstance(output, str):
+            try:
+                output = json.loads(output)
+            except json.JSONDecodeError:
+                pass
+        outputs.append(
+            ToolResult(
+                tool_call_id=message.tool_call_id,
+                tool_name=tool_name or "unknown",
+                status=message.status,
+                output=output,
+            )
+        )
+    if name == "email":
+        sent = next((r for r in outputs if r.tool_name == "send_email"
+                     and r.status == "success" and isinstance(r.output, dict)
+                     and r.output.get("status") == "sent" and r.output.get("message_id")), None)
+        report = SpecialistReport(
+            status="completed" if sent else "failed",
+            summary=(f"Email sent successfully. Message ID: {sent.output['message_id']}"
+                     if sent else "Email sending is unconfirmed. Do not claim success or resend automatically."),
+            question=None,
+        )
+    else:
+        report = SpecialistReport.model_validate(result["structured_response"])
+        executions = [r for r in outputs if r.tool_name == "execute_proposal"]
+        if executions and not all(r.status == "success" and isinstance(r.output, dict)
+                                  and r.output.get("status") in ("executed", "transfers_executed")
+                                  for r in executions):
+            report = SpecialistReport(
+                status="failed" if any(r.status == "error" for r in executions) else "completed", question=None,
+                summary="Execution was not confirmed as successful. Explain the actual execution results; do not claim execution or retry automatically.",
+            )
+    return SpecialistResult(**report.model_dump(), tool_results=outputs)
 
 
 def build_graph(
@@ -23,21 +91,134 @@ def build_graph(
     settings: Settings | None = None,
     checkpointer: BaseCheckpointSaver | None = None,
 ) -> CompiledStateGraph:
-    """Build Agent Graph."""
+    """Build chatting -> orchestration -> specialists -> chatting, with conditional edges.
 
+    Optional tools replace specialist tools for tests; send_email belongs only to email.
+    Child invocations inherit the parent's checkpoints, interrupts, and stream config.
+    """
     settings = settings if settings is not None else Settings()
     model = model if model is not None else create_model(settings)
-    registered_tools = list(tools) if tools is not None else get_tools()
 
-    builder = StateGraph(AgentState)
-    builder.add_node("agent", inventory_agent(model, registered_tools))
-    builder.add_edge(START, "agent")
-    builder.add_edge("agent", END)
-    
-    graph = builder.compile(checkpointer=checkpointer, name="inventory_agent")
-    return graph.with_config({"recursion_limit": settings.recursion_limit})
+    # agents:
+    chatting = chat_agent(model)
+    orchestrator = orchestrator_agent(model)
+    analysis = analysis_agent(
+        model, tools=None if tools is None else [t for t in tools if t.name != "send_email"]
+    )
+    email = email_agent(
+        model, tools=None if tools is None else [t for t in tools if t.name == "send_email"]
+    )
+
+    def chatting_node(state: WorkflowState, config: RunnableConfig):
+        responding = state.get("phase") == "respond"
+        phase = "respond" if responding else "intake"
+
+        decision = ChatDecision.model_validate(
+            chatting.invoke({"messages": [*state["messages"], _context(state, phase)]}, config)[
+                "structured_response"
+            ]
+        )
+
+        if responding and decision.needs_work:
+            raise ValueError("Final chatting response cannot delegate a new task.")
+        if decision.needs_work:
+            return {
+                "phase": "working",
+                "task": decision.task,
+                "specialist_instruction": None,
+                "analysis_result": None,
+                "email_result": None,
+            }
+        return {
+            "messages": [AIMessage(content=decision.reply)],
+            "phase": "intake",
+            "task": None,
+            "specialist_instruction": None,
+        }
+
+    def orchestrator_node(state: WorkflowState, config: RunnableConfig):
+        # Clarifications/failures go straight back to chatting, not another side effect.
+        for key in ("analysis_result", "email_result"):
+            if state.get(key):
+                result = SpecialistResult.model_validate(state[key])
+                if result.status != "completed":
+                    return {
+                        "phase": "respond",
+                        "next_step": "chatting",
+                        "specialist_instruction": result.question or result.summary,
+                    }
+        decision = OrchestratorDecision.model_validate(
+            orchestrator.invoke(
+                {"messages": [*state["messages"], _context(state, "working")]}, config
+            )["structured_response"]
+        )
+        
+        next_step, instruction = decision.next_step, decision.instruction
+        # One invocation per specialist per user task. Each agent can call many tools.
+        if next_step in ("analysis", "email") and state.get(next_step + "_result") is not None:
+            next_step, instruction = (
+                "chatting",
+                "Explain the completed results; do not repeat actions.",
+            )
+        if next_step == "email":
+            task = state["task"]
+            if not task or not task["email_requested"]:
+                next_step, instruction = (
+                    "chatting",
+                    "Email was not requested; present available results.",
+                )
+            elif not task["recipient_email"]:
+                next_step, instruction = "chatting", "Ask the user for the recipient email address."
+            elif not (state.get("analysis_result") or state.get("result_history")):
+                next_step, instruction = (
+                    "chatting",
+                    "Ask which established results should be emailed.",
+                )
+        return {
+            "next_step": next_step,
+            "specialist_instruction": instruction,
+            "phase": "respond" if next_step == "chatting" else "working",
+        }
+
+    def run_specialist(agent, name, state, config):
+        # Fresh child input per task; nested checkpoint resumes continue paused tool execution.
+        raw = agent.invoke({"messages": [*state["messages"], _context(state, "working")]}, config)
+        result = _specialist_result(raw, name)
+        record = result.model_dump(mode="json")
+        return {
+            name + "_result": record,
+            "result_history": [*state.get("result_history", []), {"agent": name, **record}],
+        }
+
+    def analysis_node(state: WorkflowState, config: RunnableConfig):
+        return run_specialist(analysis, "analysis", state, config)
+
+    def email_node(state: WorkflowState, config: RunnableConfig):
+        return run_specialist(email, "email", state, config)
+
+    builder = StateGraph(WorkflowState)
+    builder.add_node("chatting", chatting_node)
+    builder.add_node("orchestrator", orchestrator_node)
+    builder.add_node("analysis", analysis_node)
+    builder.add_node("email", email_node)
+
+    builder.add_edge(START, "chatting")
+    builder.add_conditional_edges(
+        "chatting", lambda state: state["phase"], {"working": "orchestrator", "intake": END} # set phase="intake" to prepare for the next turn -> routes to END
+    )
+    builder.add_conditional_edges(
+        "orchestrator",
+        lambda state: state["next_step"],
+        {name: name for name in ("analysis", "email", "chatting")},
+    )
+    builder.add_edge("analysis", "orchestrator")
+    builder.add_edge("email", "orchestrator")
+
+    return builder.compile(checkpointer=checkpointer, name="inventory_agent").with_config(
+        {"recursion_limit": settings.recursion_limit}
+    )
 
 
 def make_graph(config: RunnableConfig) -> CompiledStateGraph:
-    """LangGraph server factory; importing this module never creates an API client."""
+    """LangGraph server factory."""
     return build_graph()

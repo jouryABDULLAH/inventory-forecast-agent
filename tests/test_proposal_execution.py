@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pandas as pd
 import pytest
-from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
+from workflow_helpers import ScriptedModel
 from langchain_core.messages import AIMessage
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
@@ -114,25 +114,32 @@ def test_invalid_saved_quantity_rolls_back(draft, bad_quantity):
 
 
 @pytest.mark.parametrize('decision', ['approved', 'transfers_only', 'rejected'])
-def test_real_agent_interrupt_and_resume(draft, decision):
-    class Model(FakeMessagesListChatModel):
+@pytest.mark.parametrize('asynchronous', [False, True])
+async def test_real_agent_interrupt_and_resume(draft, decision, asynchronous):
+    class Model(ScriptedModel):
         def bind_tools(self, tools, **kwargs):
             return self
 
-    model = Model(responses=[
+    from workflow_helpers import analysis_flow
+
+    model = Model(responses=analysis_flow(
         AIMessage(content='', tool_calls=[dict(name='execute_proposal',
             args={'proposal_id': draft['proposal_id']}, id='execute-1')]),
-        AIMessage(content='Decision processed.'),
-    ])
+        text='Decision processed.', proposal_id=draft['proposal_id'],
+    ))
     graph = build_graph(model=model, tools=[execute_proposal],
                         settings=Settings(_env_file=None), checkpointer=InMemorySaver())
     config = {'configurable': {'thread_id': 'approval-test'}}
-    result = graph.invoke({'messages': [('user', 'Execute proposal')]}, config)
+    inputs = {'messages': [('user', 'Execute proposal')]}
+    result = await graph.ainvoke(inputs, config) if asynchronous else graph.invoke(inputs, config)
     review = result['__interrupt__'][0].value
     assert review['transfers'] == draft['transfers']
     assert review['orders'] == draft['purchase_orders']
     assert db.get_orders() == db.get_transfers() == []
-    graph.invoke(Command(resume=decision), config)
+    if asynchronous:
+        await graph.ainvoke(Command(resume=decision), config)
+    else:
+        graph.invoke(Command(resume=decision), config)
     expected = {'approved': 'executed', 'transfers_only': 'transfers_executed',
                 'rejected': 'rejected'}[decision]
     assert db.get_proposal(draft['proposal_id'])['status'] == expected

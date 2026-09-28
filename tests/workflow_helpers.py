@@ -1,0 +1,61 @@
+"""Structured model responses shared by workflow tests."""
+
+import json
+from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
+from langchain_core.messages import AIMessage
+from langchain_core.output_parsers import PydanticOutputParser
+
+
+class ScriptedModel(FakeMessagesListChatModel):
+    def with_structured_output(self, schema, *, method, **kwargs):
+        assert method == "json_schema"
+        return self | PydanticOutputParser(pydantic_object=schema)
+
+    def bind_tools(self, tools, **kwargs):
+        return self
+
+    def _generate(self, *args, **kwargs):
+        return super()._generate(*args, **kwargs).model_copy(deep=True)
+
+
+def call(name, **args):
+    return AIMessage(content="", tool_calls=[dict(name=name, args=args, id=name + "-call")])
+
+
+def intake(email_requested=False, recipient_email=None, proposal_id=None):
+    return call(
+        "ChatDecision",
+        needs_work=True,
+        reply=None,
+        task=dict(
+            request="Perform the requested work",
+            context="",
+            email_requested=email_requested,
+            recipient_email=recipient_email,
+            proposal_id=proposal_id,
+        ),
+    )
+
+
+def route(node):
+    return call("OrchestratorDecision", next_step=node, instruction="Perform the requested step.")
+
+
+def report(summary="Done", status="completed", question=None):
+    return AIMessage(content=json.dumps(dict(status=status, summary=summary, question=question)))
+
+
+def reply(text="Done"):
+    return call("ChatDecision", needs_work=False, reply=text, task=None)
+
+
+def analysis_flow(*tool_calls, text="Done", proposal_id=None):
+    return [
+        intake(proposal_id=proposal_id),
+        route("analysis"),
+        *tool_calls,
+        AIMessage(content=text),
+        report(text),
+        route("chatting"),
+        reply(text),
+    ]

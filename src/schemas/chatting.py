@@ -11,14 +11,15 @@ class ChatDecision(BaseModel):
     # needs_work=False: a reply is required; end the turn. 
     # needs_work=True: a task is required; route to the orchestrator.
     needs_work: bool = Field(description=(
-        "Whether the request requires orchestration or specialist work. "
+        "Delegate business requests and follow-up answers, even with missing inputs. "
         "If false, provide a reply; if true, provide a task."
     ))
-    reply: str | None = Field(default=None, description=(
-        "User-facing answer or clarification when no specialist work is needed. "
+    reply: str | None = Field(description=(
+        "Direct greeting during intake, or supplied results during respond. "
+        "Relay only clarification requested by the orchestrator or specialist; never invent it. "
         "Use null when delegating a task."
     ))
-    task: TaskContext | None = Field(default=None, description=(
+    task: TaskContext | None = Field(description=(
         "Request and relevant established context for the orchestrator, including "
         "explicit email intent, recipient, and proposal ID when known. "
         "Use null for a direct reply."
