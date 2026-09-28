@@ -1,6 +1,6 @@
 ﻿import pytest
 from pydantic import ValidationError
-from src.schemas.chatting import ChatDecision
+from src.schemas.chatting import ChatDecision, ChatReply
 from src.schemas.specialist import SpecialistResult, SpecialistReport, ToolResult
 
 TASK = dict(request='Analyze stock', context='', email_requested=False,
@@ -11,7 +11,6 @@ TASK = dict(request='Analyze stock', context='', email_requested=False,
     {'needs_work':True,'task':TASK,'reply':'Hello'},
     {'needs_work':False,'reply':'Hello','task':TASK},
     {'needs_work':True,'task':{**TASK,'request':' '},'reply':None},
-    {'needs_work':False,'reply':' ','task':None},
     {'needs_work':True,'reply':None,'task':None},
 ])
 def test_invalid_chat_decisions(values):
@@ -22,6 +21,8 @@ def test_invalid_chat_decisions(values):
 def test_valid_chat_decisions():
     assert ChatDecision(needs_work=True,task=TASK,reply=None).task==TASK
     assert ChatDecision(needs_work=False,reply='Hello',task=None).reply=='Hello'
+    # The graph decides when an empty final reply is allowed.
+    assert ChatDecision(needs_work=False,reply=' ',task=None).reply==' '
 
 
 def test_chat_schema_requires_all_fields_and_forbids_extra_task_fields():
@@ -80,3 +81,9 @@ def test_agent_factories_own_tools_and_response_schemas(monkeypatch):
             assert 'response_format' not in config
     assert 'execute_proposal' in {t.name for t in analysis.ANALYSIS_TOOLS}
     assert 'send_email' not in {t.name for t in analysis.ANALYSIS_TOOLS}
+
+
+def test_respond_schema_cannot_delegate():
+    assert set(ChatReply.model_json_schema()["properties"]) == {"reply"}
+    with pytest.raises(ValidationError):
+        ChatReply(reply=None, needs_work=True, task=TASK)

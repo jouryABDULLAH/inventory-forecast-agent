@@ -42,11 +42,16 @@ def route(node):
 
 
 def report(summary="Done", status="completed", question=None):
-    return AIMessage(content=json.dumps(dict(status=status, summary=summary, question=question)))
+    return AIMessage(content=json.dumps(dict(status=status, question=question)))
 
 
 def reply(text="Done"):
     return call("ChatDecision", needs_work=False, reply=text, task=None)
+
+
+def answer(text="Done"):
+    """Respond-phase chatting output."""
+    return call("ChatReply", reply=text)
 
 
 def analysis_flow(*tool_calls, text="Done", proposal_id=None):
@@ -57,5 +62,5 @@ def analysis_flow(*tool_calls, text="Done", proposal_id=None):
         AIMessage(content=text),
         report(text),
         route("chatting"),
-        reply(text),
+        answer(text),
     ]

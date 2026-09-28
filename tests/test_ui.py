@@ -12,6 +12,22 @@ from fastapi.testclient import TestClient
 from ui import app as ui
 
 
+@pytest.mark.parametrize("tag", ["<br>", "<br/>", "<br />", "<BR>"])
+def test_break_tags_render_inside_markdown_tables(tag):
+    html = ui.MARKDOWN.render(f"| Details |\n|---|\n| First{tag}Second |")
+    assert "<table>" in html
+    assert "First<br" in html and "Second" in html
+    assert "&lt;br" not in html.lower()
+
+
+def test_break_support_keeps_other_html_and_code_safe():
+    html = ui.MARKDOWN.render('`<br>`\n\n<script>alert(1)</script> <br onclick="alert(1)">')
+    assert "<code>&lt;br&gt;</code>" in html
+    assert "<script>" not in html
+    assert '<br onclick=' not in html
+    assert '&lt;script&gt;' in html
+
+
 @pytest.fixture
 def client(monkeypatch, tmp_path):
     import pandas as pd
@@ -363,3 +379,66 @@ def test_dashboard_analysis_api(client, monkeypatch):
     assert response.json()['kpis']['deficits']==1
     assert client.get('/api/dashboard/analysis?end_date=2026-09-20').status_code==422
     assert client.get('/dashboard.js').status_code==200
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_current_analysis_is_returned_with_reply(client, monkeypatch, stream):
+    from langgraph.checkpoint.memory import InMemorySaver
+    from workflow_helpers import ScriptedModel, answer, reply
+
+    from src.config import Settings
+    from src.graph import build_graph
+
+    summary = "## مقترح تزويد\n\n| الصنف | الكمية |\n|---|---|\n| X | 110 |"
+    graph = build_graph(
+        model=ScriptedModel(
+            responses=[*analysis_flow(text=summary)[:-1], answer("Sent."), reply("Hello")]
+        ),
+        tools=[],
+        settings=Settings(_env_file=None),
+        checkpointer=InMemorySaver(),
+    )
+    monkeypatch.setattr(ui, "get_agent", lambda: graph)
+
+    def unpack(response):
+        if not stream:
+            return response.json()
+        return [json.loads(line) for line in response.text.splitlines()][-1]["data"]
+
+    first = unpack(client.post("/api/chat", json={"prompt": "Propose", "stream": stream}))
+    state = graph.get_state({"configurable": {"thread_id": first["session_id"]}}).values
+    assert first["analysis_result"] == state["analysis_result"]
+    assert first["analysis_result"]["summary"] == summary
+    assert first["analysis_html"] == ui.MARKDOWN.render(summary)
+    assert "<table>" in first["analysis_html"]
+    assert first["reply"] == "Sent."
+    followup = unpack(client.post(
+        "/api/chat",
+        json={"prompt": "Hi", "session_id": first["session_id"], "stream": stream},
+    ))
+    assert followup["reply"] == "Hello"
+    assert "analysis_result" not in followup and "analysis_html" not in followup
+
+
+def test_analysis_html_renders_summary_not_reporter_question(client, monkeypatch):
+    from langchain_core.messages import AIMessage
+    from langgraph.checkpoint.memory import InMemorySaver
+    from workflow_helpers import ScriptedModel, answer, intake, report, route
+
+    from src.config import Settings
+    from src.graph import build_graph
+
+    summary = "**Proposal P-1**\n\nHow many days should it cover?"
+    graph = build_graph(
+        model=ScriptedModel(responses=[
+            intake(), route("analysis"), AIMessage(content=summary),
+            report(status="needs_input", question="Reworded question?"), answer(""),
+        ]),
+        tools=[],
+        settings=Settings(_env_file=None),
+        checkpointer=InMemorySaver(),
+    )
+    monkeypatch.setattr(ui, "get_agent", lambda: graph)
+    data = client.post("/api/chat", json={"prompt": "Propose"}).json()
+    assert data["analysis_result"]["question"] == "Reworded question?"
+    assert data["analysis_html"] == ui.MARKDOWN.render(summary)
