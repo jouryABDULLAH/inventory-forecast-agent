@@ -1,10 +1,12 @@
 """Four-node conversation workflow with isolated specialist tool loops."""
 
 import json
+import logging
 from collections.abc import Sequence
 
+from groq import BadRequestError
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import BaseTool
 from langgraph.checkpoint.base import BaseCheckpointSaver
@@ -17,15 +19,17 @@ from src.agents.email import email_agent
 from src.agents.orchestrator import orchestrator_agent
 from src.config import Settings
 from src.model import create_model
-from src.schemas.chatting import ChatDecision
+from src.schemas.chatting import ChatDecision, ChatReply
 from src.schemas.orchestrator import OrchestratorDecision
 from src.schemas.specialist import SpecialistReport, SpecialistResult, ToolResult
 from src.state import WorkflowState
 
+logger = logging.getLogger(__name__)
 
 def _context(state: WorkflowState, phase: str) -> HumanMessage:
     """Pass explicit workflow context without polluting user-visible history."""
-    fields = ("task", "specialist_instruction", "analysis_result", "email_result", "result_history")
+    fields = ("task", "specialist_instruction", "analysis_result", "email_result",
+              "analysis_generated_this_turn", "result_history")
     context = {key: state.get(key) for key in fields}
     context["phase"] = phase
     return HumanMessage(
@@ -78,7 +82,7 @@ def _specialist_result(result: dict, name: str) -> SpecialistResult:
                                   and r.output.get("status") in ("executed", "transfers_executed")
                                   for r in executions):
             report = SpecialistReport(
-                status="failed" if any(r.status == "error" for r in executions) else "completed", question=None,
+                status="failed", question=None,
                 summary="Execution was not confirmed as successful. Explain the actual execution results; do not claim execution or retry automatically.",
             )
     return SpecialistResult(**report.model_dump(), tool_results=outputs)
@@ -101,6 +105,7 @@ def build_graph(
 
     # agents:
     chatting = chat_agent(model)
+    responder = chat_agent(model, ChatReply)  # The final response cannot delegate.
     orchestrator = orchestrator_agent(model)
     analysis = analysis_agent(
         model, tools=None if tools is None else [t for t in tools if t.name != "send_email"]
@@ -112,15 +117,44 @@ def build_graph(
     def chatting_node(state: WorkflowState, config: RunnableConfig):
         responding = state.get("phase") == "respond"
         phase = "respond" if responding else "intake"
+        if not responding:
+            state = {**state, "analysis_generated_this_turn": False}
 
-        decision = ChatDecision.model_validate(
-            chatting.invoke({"messages": [*state["messages"], _context(state, phase)]}, config)[
-                "structured_response"
-            ]
-        )
+        messages = [*state["messages"], _context(state, phase)]
+        for attempt in range(2):
+            try:
+                agent = responder if responding else chatting
+                output = agent.invoke({"messages": messages}, config)["structured_response"]
+                decision = (
+                    ChatDecision(
+                        needs_work=False, reply=ChatReply.model_validate(output).reply, task=None
+                    )
+                    if responding else ChatDecision.model_validate(output)
+                )
+                break
+            except BadRequestError as exc:
+                body = exc.body if isinstance(exc.body, dict) else {}
+                error = body.get("error", body)
+                if not isinstance(error, dict) or error.get("code") != "json_validate_failed":
+                    raise
+                if attempt == 0:
+                    logger.warning("Chatting JSON validation failed during %s; retrying once", phase)
+                    schema = "ChatReply JSON object with reply" if responding else (
+                        "ChatDecision JSON object with needs_work, reply, and task"
+                    )
+                    messages = [*messages, SystemMessage(content=(
+                        f"Return only the required {schema}. Put any text inside reply. Do not "
+                        "output raw Markdown or wrap the JSON in code fences. Follow the current "
+                        "phase instructions."
+                    ))]
+                elif (responding and state.get("analysis_generated_this_turn")
+                      and (state.get("analysis_result") or {}).get("status") == "completed"):
+                    logger.warning("Chatting retry failed; delivering completed analysis without accompanying reply")
+                    decision = ChatDecision(needs_work=False, reply="", task=None)
+                    break
+                else:
+                    raise
 
-        if responding and decision.needs_work:
-            raise ValueError("Final chatting response cannot delegate a new task.")
         if decision.needs_work:
             return {
                 "phase": "working",
@@ -128,12 +162,18 @@ def build_graph(
                 "specialist_instruction": None,
                 "analysis_result": None,
                 "email_result": None,
+                "analysis_generated_this_turn": False,
             }
+        reply = decision.reply or ""
+        # Only a final response accompanying this turn's displayed analysis may be empty.
+        if not reply.strip() and not (responding and state.get("analysis_generated_this_turn")):
+            raise ValueError("A direct response requires a non-empty reply.")
         return {
-            "messages": [AIMessage(content=decision.reply)],
+            "messages": [AIMessage(content=reply)],
             "phase": "intake",
             "task": None,
             "specialist_instruction": None,
+            **({} if responding else {"analysis_generated_this_turn": False}),
         }
 
     def orchestrator_node(state: WorkflowState, config: RunnableConfig):
@@ -191,7 +231,10 @@ def build_graph(
         }
 
     def analysis_node(state: WorkflowState, config: RunnableConfig):
-        return run_specialist(analysis, "analysis", state, config)
+        update = run_specialist(analysis, "analysis", state, config)
+        # Failed summaries may be internal instructions; chatting explains them instead.
+        update["analysis_generated_this_turn"] = update["analysis_result"]["status"] != "failed"
+        return update
 
     def email_node(state: WorkflowState, config: RunnableConfig):
         return run_specialist(email, "email", state, config)

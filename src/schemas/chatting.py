@@ -32,6 +32,18 @@ class ChatDecision(BaseModel):
                 raise ValueError("A delegated decision requires a non-empty task request.")
             if self.reply is not None:
                 raise ValueError("A delegated decision must not include a direct reply.")
-        elif not self.reply or not self.reply.strip() or self.task is not None:
-            raise ValueError("A direct decision requires a non-empty reply and no task.")
+        # An empty final reply is allowed only when the graph displays this turn's analysis.
+        elif self.task is not None:
+            raise ValueError("A direct decision must not include a task.")
         return self
+
+
+class ChatReply(BaseModel):
+    """Respond-phase output: a reply only, so the final response cannot delegate."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    reply: str | None = Field(description=(
+        "Supplied results or the supplied clarification question for the user. "
+        "Empty only when this turn's displayed analysis is the whole answer."
+    ))
