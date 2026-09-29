@@ -266,7 +266,10 @@ async def test_unknown_inventory_branch_error_retained(monkeypatch, asynchronous
     )
     inputs = {"messages": [("user", "Inventory")]}
     result = await g.ainvoke(inputs) if asynchronous else g.invoke(inputs)
-    assert result["analysis_result"]["tool_results"][0]["output"] == []
+    # Requirement change: unknown IDs return an error instead of an empty result.
+    outcome = result["analysis_result"]["tool_results"][0]
+    assert outcome["status"] == "error"
+    assert "Unknown branch: 'missing'" in outcome["output"]
 
 
 def test_endless_specialist_tool_loop_is_bounded():
@@ -281,7 +284,8 @@ def test_endless_specialist_tool_loop_is_bounded():
 
 def test_thread_isolation_and_followup_uses_prior_results():
     g = graph(
-        [*analysis_flow(call("query_sales")), reply("It was 37 units."), reply("Hello")],
+        [*analysis_flow(call("query_sales"), text="Sold 37 units."),
+         reply("It was 37 units."), reply("Hello")],
         [query_sales],
         checkpointer=InMemorySaver(),
     )
@@ -293,6 +297,22 @@ def test_thread_isolation_and_followup_uses_prior_results():
     assert continued["result_history"][0]["tool_results"][0]["output"]["units_sold"] == 37
     assert len(separate["messages"]) == 2
     assert not separate.get("result_history")
+
+
+def test_direct_followup_with_values_absent_from_prior_results_is_delegated():
+    g = graph(
+        [*analysis_flow(call("query_sales"), text="Done"), reply("It was 37 units."),
+         route("analysis"), AIMessage(content="Sold 37 units."), report()],
+        [query_sales],
+        checkpointer=InMemorySaver(),
+    )
+    config = {"configurable": {"thread_id": "ungrounded"}}
+    g.invoke({"messages": [("user", "Sales")]}, config)
+    result = g.invoke({"messages": [("user", "What was that number?")]}, config)
+    assert [m.content for m in result["messages"]][-2:] == [
+        "What was that number?", "Sold 37 units."
+    ]
+    assert len(result["result_history"]) == 2
 
 
 def test_new_task_clears_current_results_but_keeps_history():
