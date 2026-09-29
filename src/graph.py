@@ -155,7 +155,19 @@ def build_graph(
         # if not responding:
         #     state = {**state, "analysis_generated_this_turn": False}
 
-        messages = [*state["messages"], _context(state, phase, "chatting")]
+        if responding and state.get("email_result"):
+            # After email, chatting only confirms delivery; without the analysis it can't repeat it.
+            # The latest user message is kept so the reply follows the user's language.
+            latest_user = next(m for m in reversed(state["messages"]) if m.type == "human")
+            delivery = {
+                "task": state.get("task"),
+                "specialist_instruction": state.get("specialist_instruction"),
+                "email_result": _compact(state["email_result"]),
+                "phase": phase,
+            }
+            messages = [latest_user, HumanMessage(content=json.dumps(delivery, ensure_ascii=False))]
+        else:
+            messages = [*state["messages"], _context(state, phase, "chatting")]
         for attempt in range(2):
             try:
                 agent = responder if responding else chatting
