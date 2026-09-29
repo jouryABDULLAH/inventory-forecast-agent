@@ -340,7 +340,12 @@ def test_report_failure_resumes_without_repeating_business_tools(monkeypatch):
     assert len(attempts) == 2
     assert len(attempts[0]) == 2
     assert attempts[0][0][0] == "system"
-    assert attempts[0][1] == ("user", "Saved")
+    assert attempts[0][1] == ("user", json.dumps({
+        "task_request": "Perform the requested work",
+        "specialist_instruction": "Perform the requested step.",
+        "tool_evidence": [{"tool": "save", "status": "success"}],
+        "final_response": "Saved",
+    }))
     assert result["analysis_result"]["tool_results"][0]["output"] == {"saved": True}
 
 
