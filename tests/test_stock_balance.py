@@ -135,7 +135,7 @@ def test_tool_loads_once_and_returns_json(monkeypatch, frames):
     }
 
 
-@pytest.mark.parametrize("product, matched", [("03", 1), ("missing", 0)])
+@pytest.mark.parametrize("product, matched", [("03", 1)])
 def test_tool_distinguishes_balanced_from_no_match(monkeypatch, frames, product, matched):
     tx, inv = frames
     inv.loc[2, "current_stock"] = 0
@@ -147,6 +147,19 @@ def test_tool_distinguishes_balanced_from_no_match(monkeypatch, frames, product,
         )
     )
     assert result == {"matched_pairs": matched, "imbalances": []}
+
+
+def test_tool_rejects_unknown_product(monkeypatch, frames):
+    # Requirement change: an unknown SKU is an error, not matched_pairs=0.
+    from langchain_core.tools import ToolException
+
+    tx, inv = frames
+    monkeypatch.setattr(stock_balance, "load_transactions", lambda: tx)
+    monkeypatch.setattr(stock_balance, "load_inventory", lambda: inv)
+    with pytest.raises(ToolException, match="Unknown sku: 'missing'"):
+        stock_balance.find_stock_imbalances.invoke(
+            {"forecast_period": 14, "branch_id": "B", "product_id": "missing"}
+        )
 
 
 def test_count_includes_balanced_pairs(frames):

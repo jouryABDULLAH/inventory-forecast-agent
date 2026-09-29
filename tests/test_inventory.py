@@ -70,7 +70,9 @@ def test_registered_tool_loads_once(monkeypatch, stock):
 
 def test_empty_and_validation_error(monkeypatch, stock):
     monkeypatch.setattr(inventory, "load_inventory", lambda: stock.iloc[:0])
-    assert inventory.query_inventory.invoke({"branch_id": "A"}) == "[]"
+    # Requirement change: an unknown branch is an error listing valid values, not "[]".
+    with pytest.raises(ToolException, match="Unknown branch: 'A'"):
+        inventory.query_inventory.invoke({"branch_id": "A"})
     with pytest.raises(ValidationError):
         inventory.query_inventory.invoke({})
     monkeypatch.setattr(

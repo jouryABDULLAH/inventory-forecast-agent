@@ -17,8 +17,6 @@ from src.tools import forecasting, inventory, sales
         }),
         (sales.get_sales_breakdown, {"group_by": "branch", "metric": "units"}),
         (forecasting.forecast_demand, {"target_coverage_period": 7}),
-        (inventory.query_inventory, {"branch_id": "missing"}),
-        (inventory.calculate_stock_coverage, {"branch_id": "missing"}),
     ],
 )
 def test_empty_result_serializes_directly_and_in_tool_message(monkeypatch, tool, arguments):
@@ -46,3 +44,14 @@ def test_empty_result_serializes_directly_and_in_tool_message(monkeypatch, tool,
     )
     assert _convert_message_to_dict(message)["content"] == "[]"
     assert json.loads(message.content) == []
+
+
+@pytest.mark.parametrize("tool", [inventory.query_inventory, inventory.calculate_stock_coverage])
+def test_unknown_inventory_branch_is_an_error(monkeypatch, tool):
+    # Requirement change: unknown IDs are rejected with valid values instead of returning "[]".
+    from langchain_core.tools import ToolException
+
+    stock = pd.DataFrame(columns=["branch", "sku", "current_stock", "reserved_qty", "incoming_qty"])
+    monkeypatch.setattr(inventory, "load_inventory", lambda: stock)
+    with pytest.raises(ToolException, match="Unknown branch: 'missing'"):
+        tool.invoke({"branch_id": "missing"})

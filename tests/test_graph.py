@@ -250,7 +250,7 @@ def test_invalid_tool_arguments_return_feedback():
 
 
 @pytest.mark.parametrize("asynchronous", [False, True])
-async def test_empty_inventory_output_retained(monkeypatch, asynchronous):
+async def test_unknown_inventory_branch_error_retained(monkeypatch, asynchronous):
     import pandas as pd
     from src.tools import inventory
 

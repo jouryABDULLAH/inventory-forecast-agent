@@ -10,6 +10,7 @@ from src.domain import stock_balance
 from src.service.data import load_transactions
 from src.service.db import get_inventory_state as load_inventory
 from src.tools._progress import report_progress
+from src.tools._scope import validate_scope
 
 
 @tool()
@@ -51,9 +52,11 @@ def find_stock_imbalances(
     # Assumption: all incoming_qty arrives within the forecast horizon.
     try:
         report_progress("جارٍ تحديد العجز والفائض…")
+        inventory_state = load_inventory()
+        validate_scope(inventory_state, branch_id, product_id)
         result = stock_balance.find_stock_imbalances(
             load_transactions(),
-            load_inventory(),
+            inventory_state,
             forecast_period,
             branch_id,
             product_id,

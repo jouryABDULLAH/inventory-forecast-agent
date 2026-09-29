@@ -9,6 +9,7 @@ from pydantic import Field
 from src.domain import forecasting
 from src.service.data import load_transactions
 from src.tools._progress import report_progress
+from src.tools._scope import validate_scope
 
 
 @tool()
@@ -55,8 +56,10 @@ def forecast_demand(
     # expected need for a product/branch over the coverage period
     try:
         report_progress("جارٍ تقدير الطلب المتوقع…")
+        transactions = load_transactions()
+        validate_scope(transactions, branch_id, product_id)
         result = forecasting.forecast_demand(
-            transactions=load_transactions(),
+            transactions=transactions,
             target_coverage_period=target_coverage_period,
             branch_id=branch_id,
             product_id=product_id,

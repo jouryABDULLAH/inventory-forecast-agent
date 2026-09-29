@@ -178,7 +178,7 @@ def calculate_weekly_units_average(
 
 @tool()
 def find_slow_moving_items(
-    threshold_days: float = 60,
+    threshold_days: float | None = None,
     branch_id: str | None = None,
     product_id: str | None = None,
     start_date: str | None = None,
@@ -200,6 +200,11 @@ def find_slow_moving_items(
     empty items means none qualify. Non-moving items sort first, then slow-moving
     by descending days of cover, with branch/SKU tie-breakers.
     """
+
+    # if no specific threshold was provided then set it to 60 days
+    if threshold_days == None:
+        threshold_days = 60
+
     try:
         report_progress("جارٍ تحديد الأصناف الراكدة وبطيئة الحركة…")
         result = inventory.find_slow_moving_items(
