@@ -428,10 +428,11 @@ function handle(data) {
   session = data.session_id; $('status').textContent = '';
   const active = tabs.find(name => name !== 'chat' && !$(name + '-panel').hidden); if (active) selectTab(active);
   if (!data.interrupt) {
-    // Analysis first, then any accompanying reply; tool_results stay out of the message.
-    const analysis = data.analysis_result?.summary ?? '';
-    message('assistant', [analysis, data.reply].filter(Boolean).join('\n\n'),
-            (data.analysis_html ?? '') + data.reply_html, data.messageElement);
+    // reply already contains every assistant message from this turn, analysis included.
+    // const analysis = data.analysis_result?.summary ?? '';
+    // message('assistant', [analysis, data.reply].filter(Boolean).join('\n\n'),
+    //         (data.analysis_html ?? '') + data.reply_html, data.messageElement);
+    message('assistant', data.reply, data.reply_html, data.messageElement);
     return;
   }
   const item = message('assistant', data.interrupt.message, null, data.messageElement);

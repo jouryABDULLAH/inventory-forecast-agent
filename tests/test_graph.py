@@ -149,8 +149,11 @@ def test_needs_input_returns_to_chatting_without_extra_orchestrator_call():
 
 
 def test_repeated_specialist_dispatch_does_not_repeat_tools():
+    # Completed analysis returns to the orchestrator only when email is also requested.
     result = graph(
-        [*analysis_flow(call("query_sales"))[:-2], route("analysis"), answer("Done")], [query_sales]
+        [intake(True, "user@example.com"), route("analysis"), call("query_sales"),
+         AIMessage(content="Done"), report(), route("analysis"), answer("Done")],
+        [query_sales],
     ).invoke({"messages": [("user", "Sales")]})
     assert len(result["result_history"]) == 1
     assert len(result["analysis_result"]["tool_results"]) == 1
@@ -352,20 +355,21 @@ def test_report_failure_resumes_without_repeating_business_tools(monkeypatch):
 ANALYSIS_MD = "## مقترح تزويد\n\n| الصنف | الكمية |\n|---|---|\n| X | 110 |"
 
 
-def test_analysis_only_is_displayed_without_repeating_it_in_reply():
+def test_completed_analysis_is_the_final_message_without_chatting():
     responses = analysis_flow(call("query_sales"), text=ANALYSIS_MD)
-    result = graph([*responses[:-1], answer("")], [query_sales]).invoke(
-        {"messages": [("user", "Propose")]}
-    )
-    assert result["analysis_generated_this_turn"] is True
+    result = graph(responses, [query_sales]).invoke({"messages": [("user", "Propose")]})
+    assert [(m.type, m.content) for m in result["messages"]] == [
+        ("human", "Propose"), ("ai", ANALYSIS_MD)
+    ]
     assert result["analysis_result"]["summary"] == ANALYSIS_MD
+    assert result["analysis_result"]["tool_results"][0]["output"]["units_sold"] == 37
     history = dict(result["result_history"][-1])
     assert history.pop("agent") == "analysis"
     assert result["analysis_result"] == history
-    assert result["messages"][-1].content == ""
+    assert result["phase"] == "intake" and result["task"] is None
 
 
-def test_analysis_plus_email_reply_only_accompanies_analysis():
+def test_analysis_plus_email_appends_analysis_then_confirmation():
     @tool
     def send_email(recipient_email: str) -> str:
         """Send a controlled test email."""
@@ -385,27 +389,28 @@ def test_analysis_plus_email_reply_only_accompanies_analysis():
         ],
         [query_sales, send_email],
     ).invoke({"messages": [("user", "Propose and email")]})
-    assert result["analysis_generated_this_turn"] is True
-    assert result["analysis_result"]["summary"] == ANALYSIS_MD
-    assert result["messages"][-1].content == "Sent to `user@example.com`."
+    assert [m.content for m in result["messages"]] == [
+        "Propose and email", ANALYSIS_MD, "Sent to `user@example.com`."
+    ]
 
 
-def test_clarification_question_is_displayed_as_analysis():
+def test_clarification_appends_only_chattings_response():
     result = graph(
         [
             intake(),
             route("analysis"),
             AIMessage(content="How many days?"),
             report("Horizon missing", status="needs_input", question="How many days?"),
-            answer(""),
+            answer("How many days should the forecast cover?"),
         ]
     ).invoke({"messages": [("user", "Forecast")]})
-    assert result["analysis_generated_this_turn"] is True
     assert result["analysis_result"]["question"] == "How many days?"
-    assert result["messages"][-1].content == ""
+    assert [m.content for m in result["messages"]] == [
+        "Forecast", "How many days should the forecast cover?"
+    ]
 
 
-def test_failed_analysis_is_not_displayed_and_requires_reply():
+def test_failed_analysis_is_explained_by_chatting_with_a_non_empty_reply():
     responses = [
         intake(),
         route("analysis"),
@@ -415,8 +420,7 @@ def test_failed_analysis_is_not_displayed_and_requires_reply():
     result = graph([*responses, answer("Could not load sales.")]).invoke(
         {"messages": [("user", "Sales")]}
     )
-    assert result["analysis_generated_this_turn"] is False
-    assert result["messages"][-1].content == "Could not load sales."
+    assert [m.content for m in result["messages"]] == ["Sales", "Could not load sales."]
     with pytest.raises(ValueError, match="non-empty reply"):
         graph([*responses, answer("")]).invoke({"messages": [("user", "Sales")]})
 
@@ -426,25 +430,10 @@ def test_empty_standalone_reply_is_invalid():
         graph([reply(" ")]).invoke({"messages": [("user", "Hi")]})
 
 
-def test_followup_does_not_redisplay_previous_analysis():
-    g = graph(
-        [*analysis_flow(call("query_sales"), text=ANALYSIS_MD)[:-1], answer(""),
-         reply("It was 110 units.")],
-        [query_sales],
-        checkpointer=InMemorySaver(),
-    )
-    config = {"configurable": {"thread_id": "followup"}}
-    assert g.invoke({"messages": [("user", "Propose")]}, config)["analysis_generated_this_turn"]
-    result = g.invoke({"messages": [("user", "How many units?")]}, config)
-    assert result["analysis_generated_this_turn"] is False
-    assert result["analysis_result"]["summary"] == ANALYSIS_MD
-    assert result["messages"][-1].content == "It was 110 units."
-
-
-def test_intake_context_resets_flag_but_preserves_history(monkeypatch):
+def test_followup_receives_full_history_including_analysis(monkeypatch):
     import src.graph as module
 
-    contexts = []
+    seen = []
     factory = module.chat_agent
 
     def capture(model, *args):
@@ -452,29 +441,31 @@ def test_intake_context_resets_flag_but_preserves_history(monkeypatch):
 
         class Capture:
             def invoke(self, payload, config):
-                contexts.append(json.loads(payload["messages"][-1].content))
+                seen.append(payload["messages"])
                 return agent.invoke(payload, config)
 
         return Capture()
 
     monkeypatch.setattr(module, "chat_agent", capture)
-    g = graph([*analysis_flow(text=ANALYSIS_MD)[:-1], answer(""), reply("Hello")],
-              checkpointer=InMemorySaver())
-    config = {"configurable": {"thread_id": "intake-context"}}
-    first = g.invoke({"messages": [("user", "Analyze")]}, config)
-    second = g.invoke({"messages": [("user", "Hello")]}, config)
-    assert [c["analysis_generated_this_turn"] for c in contexts] == [False, True, False]
-    history = contexts[-1]["result_history"]
-    assert [h["summary"] for h in history] == [h["summary"] for h in first["result_history"]]
-    assert all("tool_results" not in h and h["verified"] == {} for h in history)
-    assert second["analysis_generated_this_turn"] is False
+    g = graph([*analysis_flow(call("query_sales"), text=ANALYSIS_MD), reply("It was 110 units.")],
+              [query_sales], checkpointer=InMemorySaver())
+    config = {"configurable": {"thread_id": "followup"}}
+    first = g.invoke({"messages": [("user", "Propose")]}, config)
+    result = g.invoke({"messages": [("user", "How many units?")]}, config)
+    assert [m.content for m in seen[-1][:-1]] == ["Propose", ANALYSIS_MD, "How many units?"]
+    context = json.loads(seen[-1][-1].content)
+    assert "tool_results" not in seen[-1][-1].content
+    assert [h["summary"] for h in context["result_history"]] == [ANALYSIS_MD]
+    assert [m.content for m in result["messages"]] == [
+        "Propose", ANALYSIS_MD, "How many units?", "It was 110 units."
+    ]
+    assert len(first["messages"]) == 2
 
 
 def test_report_summary_is_exact_business_text():
     text = ANALYSIS_MD + "\n\n  109.2 → 110\n"
     result = graph([
         intake(), route("analysis"), AIMessage(content=text), report(),
-        route("chatting"), answer(""),
     ]).invoke({"messages": [("user", "Analyze")]})
     assert result["analysis_result"]["summary"] == text
 

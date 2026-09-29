@@ -48,7 +48,7 @@ def client(monkeypatch, tmp_path):
         def invoke(self, state, config):
             thread = config["configurable"]["thread_id"]
             self.history.setdefault(thread, []).extend(
-                [*state["messages"], SimpleNamespace(text="**Ready**\n\n- Stock")]
+                [*state["messages"], SimpleNamespace(type="ai", text="**Ready**\n\n- Stock")]
             )
             return {"messages": self.history[thread]}
 
@@ -112,7 +112,7 @@ def test_transfers_endpoint_returns_saved_rows(client, monkeypatch):
 def test_proposal_approval_api_round_trip(client, monkeypatch, decision):
     import sqlite3
 
-    from workflow_helpers import ScriptedModel
+    from workflow_helpers import ScriptedModel, answer
     from langchain_core.messages import AIMessage
     from langgraph.checkpoint.memory import InMemorySaver
 
@@ -134,11 +134,11 @@ def test_proposal_approval_api_round_trip(client, monkeypatch, decision):
         def bind_tools(self, tools, **kwargs):
             return self
 
-    graph = build_graph(model=Model(responses=analysis_flow(
+    graph = build_graph(model=Model(responses=[*analysis_flow(
         AIMessage(content='', tool_calls=[dict(name='execute_proposal',
             args={'proposal_id': saved['proposal_id']}, id='execute')]),
         text='Decision processed.', proposal_id=saved['proposal_id'],
-    )), tools=[execute_proposal], settings=Settings(_env_file=None),
+    ), answer('The proposal was rejected.')]), tools=[execute_proposal], settings=Settings(_env_file=None),
         checkpointer=InMemorySaver())
     monkeypatch.setattr(ui, 'get_agent', lambda: graph)
     response = client.post('/api/chat', json={'prompt': 'Execute', 'stream': True})
@@ -382,19 +382,29 @@ def test_dashboard_analysis_api(client, monkeypatch):
 
 
 @pytest.mark.parametrize("stream", [False, True])
-def test_current_analysis_is_returned_with_reply(client, monkeypatch, stream):
+def test_turn_messages_are_one_bubble_shown_once(client, monkeypatch, stream):
+    from langchain_core.messages import AIMessage
+    from langchain_core.tools import tool
     from langgraph.checkpoint.memory import InMemorySaver
-    from workflow_helpers import ScriptedModel, answer, reply
+    from workflow_helpers import ScriptedModel, answer, call, intake, reply, report, route
 
     from src.config import Settings
     from src.graph import build_graph
 
+    @tool
+    def send_email(recipient_email: str) -> str:
+        """Send a controlled test email."""
+        return json.dumps({"status": "sent", "recipient_email": recipient_email,
+                           "message_id": "m1"})
+
     summary = "## مقترح تزويد\n\n| الصنف | الكمية |\n|---|---|\n| X | 110 |"
     graph = build_graph(
-        model=ScriptedModel(
-            responses=[*analysis_flow(text=summary)[:-1], answer("Sent."), reply("Hello")]
-        ),
-        tools=[],
+        model=ScriptedModel(responses=[
+            intake(True, "user@example.com"), route("analysis"), AIMessage(content=summary),
+            report(), route("email"), call("send_email", recipient_email="user@example.com"),
+            route("chatting"), answer("Sent."), reply("Hello"),
+        ]),
+        tools=[send_email],
         settings=Settings(_env_file=None),
         checkpointer=InMemorySaver(),
     )
@@ -406,21 +416,19 @@ def test_current_analysis_is_returned_with_reply(client, monkeypatch, stream):
         return [json.loads(line) for line in response.text.splitlines()][-1]["data"]
 
     first = unpack(client.post("/api/chat", json={"prompt": "Propose", "stream": stream}))
-    state = graph.get_state({"configurable": {"thread_id": first["session_id"]}}).values
-    assert first["analysis_result"] == state["analysis_result"]
-    assert first["analysis_result"]["summary"] == summary
-    assert first["analysis_html"] == ui.MARKDOWN.render(summary)
-    assert "<table>" in first["analysis_html"]
-    assert first["reply"] == "Sent."
+    assert first["reply"] == summary + "\n\nSent."
+    assert first["reply_html"] == ui.MARKDOWN.render(summary + "\n\nSent.")
+    assert first["reply_html"].count("<table>") == 1
+    assert "analysis_result" not in first and "analysis_html" not in first
     followup = unpack(client.post(
         "/api/chat",
         json={"prompt": "Hi", "session_id": first["session_id"], "stream": stream},
     ))
     assert followup["reply"] == "Hello"
-    assert "analysis_result" not in followup and "analysis_html" not in followup
+    assert "<table>" not in followup["reply_html"]
 
 
-def test_analysis_html_renders_summary_not_reporter_question(client, monkeypatch):
+def test_clarification_is_shown_once_as_chattings_reply(client, monkeypatch):
     from langchain_core.messages import AIMessage
     from langgraph.checkpoint.memory import InMemorySaver
     from workflow_helpers import ScriptedModel, answer, intake, report, route
@@ -428,11 +436,11 @@ def test_analysis_html_renders_summary_not_reporter_question(client, monkeypatch
     from src.config import Settings
     from src.graph import build_graph
 
-    summary = "**Proposal P-1**\n\nHow many days should it cover?"
     graph = build_graph(
         model=ScriptedModel(responses=[
-            intake(), route("analysis"), AIMessage(content=summary),
-            report(status="needs_input", question="Reworded question?"), answer(""),
+            intake(), route("analysis"), AIMessage(content="How many days?"),
+            report(status="needs_input", question="How many days?"),
+            answer("How many days should it cover?"),
         ]),
         tools=[],
         settings=Settings(_env_file=None),
@@ -440,5 +448,4 @@ def test_analysis_html_renders_summary_not_reporter_question(client, monkeypatch
     )
     monkeypatch.setattr(ui, "get_agent", lambda: graph)
     data = client.post("/api/chat", json={"prompt": "Propose"}).json()
-    assert data["analysis_result"]["question"] == "Reworded question?"
-    assert data["analysis_html"] == ui.MARKDOWN.render(summary)
+    assert data["reply"] == "How many days should it cover?"

@@ -120,13 +120,13 @@ async def test_real_agent_interrupt_and_resume(draft, decision, asynchronous):
         def bind_tools(self, tools, **kwargs):
             return self
 
-    from workflow_helpers import analysis_flow
+    from workflow_helpers import analysis_flow, answer
 
-    model = Model(responses=analysis_flow(
+    model = Model(responses=[*analysis_flow(
         AIMessage(content='', tool_calls=[dict(name='execute_proposal',
             args={'proposal_id': draft['proposal_id']}, id='execute-1')]),
         text='Decision processed.', proposal_id=draft['proposal_id'],
-    ))
+    ), answer('The proposal was rejected.')])  # Used only when execution is not confirmed.
     graph = build_graph(model=model, tools=[execute_proposal],
                         settings=Settings(_env_file=None), checkpointer=InMemorySaver())
     config = {'configurable': {'thread_id': 'approval-test'}}

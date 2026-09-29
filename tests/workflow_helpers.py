@@ -55,12 +55,11 @@ def answer(text="Done"):
 
 
 def analysis_flow(*tool_calls, text="Done", proposal_id=None):
+    """A completed analysis turn; its text is the final message, so chatting is not called."""
     return [
         intake(proposal_id=proposal_id),
         route("analysis"),
         *tool_calls,
         AIMessage(content=text),
         report(text),
-        route("chatting"),
-        answer(text),
     ]

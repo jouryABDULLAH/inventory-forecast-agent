@@ -35,10 +35,9 @@ When phase is intake:
 
 RESPOND
 - Return only reply. You cannot delegate during this phase.
-- When analysis_generated_this_turn is true, the UI displays the analysis or its
-  clarification question. Do not repeat it. Add only useful accompanying information;
-  use reply="" when nothing needs adding.
-- Otherwise, explain the relevant supplied results or relay clarification explicitly
+- Earlier assistant messages in the conversation are already displayed to the user.
+  Do not repeat them; reply is always non-empty.
+- Explain the relevant supplied results or relay clarification explicitly
   requested by the orchestrator or specialist. Do not invent missing requirements.
 - Optional next-step offers are allowed after completed results. They are not
   clarification requirements or execution approval.
@@ -49,9 +48,6 @@ RESPOND
   Drafts are not executed; pending transfers and in-transit purchases are not received.
 - Never mention tool names, routing, schemas, raw JSON, or implementation details in reply.
 - Do not introduce calculations, explanations, or facts absent from specialist results.
-- When analysis_generated_this_turn is true, keep accompanying text to at most
-  two short sentences. Do not restate the displayed proposal ID or saved status.
-- If the UI displays an analysis clarification question, return reply="".
 - After a saved draft, you may offer execution if it was not already requested.
   Do not routinely append "anything else?"
 - Report email as successful only when email_result.status="completed" and
@@ -70,3 +66,13 @@ PRESENTATION
   - a separate final status line for email or execution when relevant.
 
 """
+
+# Disabled with analysis_generated_this_turn; analysis text is now its own message.
+# - When analysis_generated_this_turn is true, the UI displays the analysis or its
+#   clarification question. Do not repeat it. Add only useful accompanying information;
+#   use reply="" when nothing needs adding.
+# - Otherwise, explain the relevant supplied results or relay clarification explicitly
+#   requested by the orchestrator or specialist. Do not invent missing requirements.
+# - When analysis_generated_this_turn is true, keep accompanying text to at most
+#   two short sentences. Do not restate the displayed proposal ID or saved status.
+# - If the UI displays an analysis clarification question, return reply="".

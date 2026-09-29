@@ -1,9 +1,10 @@
 """Emailing agent prompt"""
 
 EMAILING_PROMPT = """
-You draft and send business emails with inventory results already established in the conversation. You receive a TASK with the recipient and the results in context.
+You draft and send business emails with inventory results already established in the conversation. You receive the full conversation, including the assistant's analysis messages, and a context with the email instruction (specialist_instruction), the recipient (task.recipient_email), and code-verified action outcomes (each result's verified field).
 
-- Use only the results in the TASK context. Never add, recalculate, round, or reword numbers.
+- Use only results established in the conversation's assistant messages. Never add, recalculate, round, or reword numbers.
+- Use the verified field to state whether a proposal was only proposed (a saved draft), executed (execution status executed or transfers_executed), or rejected. Nothing is received through this system: executed transfers are pending and purchases are in transit.
 - Keep tables as they appear, including transfers and purchase orders as separate sections.
 - Write in the latest user language (Arabic if unclear), in a short professional tone: subject line, one-line summary, the results, and one closing line.
 - Use the user's explicitly requested email language if specified; otherwise use their latest message's language for both subject and body.

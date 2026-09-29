@@ -6,7 +6,8 @@ from groq import BadRequestError
 
 import src.graph as workflow
 from src.config import Settings
-from workflow_helpers import ScriptedModel, analysis_flow, call, reply
+from langchain_core.messages import AIMessage
+from workflow_helpers import ScriptedModel, answer, call, intake, reply, report, route
 from test_graph import query_sales
 
 
@@ -43,20 +44,31 @@ def inject_failures(monkeypatch, errors, phase):
 
 
 @pytest.mark.parametrize("failures", [1, 2])
-def test_final_retry_preserves_analysis_without_repeating_tools(monkeypatch, failures):
-    attempts = inject_failures(monkeypatch, [bad_request(nested=i == 0) for i in range(failures)], "respond")
+def test_respond_retry_keeps_analysis_without_repeating_tools(monkeypatch, failures):
+    # Respond runs after clarification/failure/email; completed analysis ends without chatting.
+    errors = [bad_request(nested=i == 0) for i in range(failures)]
+    attempts = inject_failures(monkeypatch, errors, "respond")
     graph = workflow.build_graph(
-        model=ScriptedModel(responses=analysis_flow(call("query_sales"), text="Original analysis")),
+        model=ScriptedModel(responses=[
+            intake(), route("analysis"), call("query_sales"), AIMessage(content="How many days?"),
+            report(status="needs_input", question="How many days?"), answer("How many days?"),
+        ]),
         tools=[query_sales], settings=Settings(_env_file=None),
     )
+    if failures == 2:
+        # The empty-reply fallback was disabled with analysis_generated_this_turn.
+        with pytest.raises(BadRequestError):
+            graph.invoke({"messages": [("user", "Sales")]})
+        assert len(attempts) == 2
+        return
     result = graph.invoke({"messages": [("user", "Sales")]})
     assert len(attempts) == 2
     assert attempts[1][-1].type == "system"
     assert "ChatReply JSON" in attempts[1][-1].content
-    assert result["analysis_result"]["summary"] == "Original analysis"
+    assert result["analysis_result"]["question"] == "How many days?"
     assert len(result["analysis_result"]["tool_results"]) == 1
     assert len(result["result_history"]) == 1
-    assert result["messages"][-1].content == ("" if failures == 2 else "Original analysis")
+    assert result["messages"][-1].content == "How many days?"
 
 
 @pytest.mark.parametrize("errors,count", [

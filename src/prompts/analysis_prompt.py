@@ -121,5 +121,5 @@ EXECUTION RESULTS
 OTHER
 - Purchase quantities are rounded UP, never to the nearest unit.
 - If the TASK asks for raw records, return raw records, not a summary.
-- Do not end with offers or next-step questions; the chatting agent handles them.
+- After a saved draft, you may end with one short offer to execute it.
 """

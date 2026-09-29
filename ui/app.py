@@ -230,14 +230,21 @@ def chat(request: ChatRequest):
                         "interrupt_id": interruption.id}
             else:
                 session.update(interrupt_id=None, retry_decision=None)
-                reply = result["messages"][-1].text
+                # One bubble for every assistant message this turn (e.g. analysis + email note).
+                turn = []
+                for message in reversed(result["messages"]):
+                    if getattr(message, "type", None) != "ai":
+                        break
+                    turn.append(message.text)
+                reply = "\n\n".join(reversed(turn))
                 data = {"session_id": session_id, "reply": reply,
                         "reply_html": MARKDOWN.render(reply)}
-                if result.get("analysis_generated_this_turn"):
-                    analysis = result["analysis_result"]
-                    data["analysis_result"] = analysis
-                    # summary is the full analysis text, including any clarification question.
-                    data["analysis_html"] = MARKDOWN.render(analysis["summary"])
+                # Analysis is now part of the messages, so it is no longer sent separately.
+                # if result.get("analysis_generated_this_turn"):
+                #     analysis = result["analysis_result"]
+                #     data["analysis_result"] = analysis
+                #     # summary is the full analysis text, including any clarification question.
+                #     data["analysis_html"] = MARKDOWN.render(analysis["summary"])
             yield {"type": "result", "data": data}
         except Exception as exc:
             logger.exception("Chat request failed")

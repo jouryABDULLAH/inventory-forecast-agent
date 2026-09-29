@@ -58,7 +58,8 @@ def _context(state: WorkflowState, phase: str, agent: str) -> HumanMessage:
     Only analysis receives raw tool outputs; other agents get code-verified facts instead.
     """
     fields = ("task", "specialist_instruction", "analysis_result", "email_result",
-              "analysis_generated_this_turn", "result_history")
+              # "analysis_generated_this_turn",
+              "result_history")
     context = {key: state.get(key) for key in fields}
     if agent != "analysis":
         context["analysis_result"] = _compact(context["analysis_result"])
@@ -150,8 +151,9 @@ def build_graph(
     def chatting_node(state: WorkflowState, config: RunnableConfig):
         responding = state.get("phase") == "respond"
         phase = "respond" if responding else "intake"
-        if not responding:
-            state = {**state, "analysis_generated_this_turn": False}
+        # Analysis text is now its own message; the separate-display flag is disabled.
+        # if not responding:
+        #     state = {**state, "analysis_generated_this_turn": False}
 
         messages = [*state["messages"], _context(state, phase, "chatting")]
         for attempt in range(2):
@@ -180,11 +182,12 @@ def build_graph(
                         "output raw Markdown or wrap the JSON in code fences. Follow the current "
                         "phase instructions."
                     ))]
-                elif (responding and state.get("analysis_generated_this_turn")
-                      and (state.get("analysis_result") or {}).get("status") == "completed"):
-                    logger.warning("Chatting retry failed; delivering completed analysis without accompanying reply")
-                    decision = ChatDecision(needs_work=False, reply="", task=None)
-                    break
+                # Completed analysis no longer reaches chatting, so this fallback is disabled.
+                # elif (responding and state.get("analysis_generated_this_turn")
+                #       and (state.get("analysis_result") or {}).get("status") == "completed"):
+                #     logger.warning("Chatting retry failed; delivering completed analysis without accompanying reply")
+                #     decision = ChatDecision(needs_work=False, reply="", task=None)
+                #     break
                 else:
                     raise
 
@@ -195,18 +198,19 @@ def build_graph(
                 "specialist_instruction": None,
                 "analysis_result": None,
                 "email_result": None,
-                "analysis_generated_this_turn": False,
+                # "analysis_generated_this_turn": False,
             }
         reply = decision.reply or ""
-        # Only a final response accompanying this turn's displayed analysis may be empty.
-        if not reply.strip() and not (responding and state.get("analysis_generated_this_turn")):
+        # Every chatting response is displayed as its own message, so it must not be empty.
+        # if not reply.strip() and not (responding and state.get("analysis_generated_this_turn")):
+        if not reply.strip():
             raise ValueError("A direct response requires a non-empty reply.")
         return {
             "messages": [AIMessage(content=reply)],
             "phase": "intake",
             "task": None,
             "specialist_instruction": None,
-            **({} if responding else {"analysis_generated_this_turn": False}),
+            # **({} if responding else {"analysis_generated_this_turn": False}),
         }
 
     def orchestrator_node(state: WorkflowState, config: RunnableConfig):
@@ -268,9 +272,17 @@ def build_graph(
 
     def analysis_node(state: WorkflowState, config: RunnableConfig):
         update = run_specialist(analysis, "analysis", state, config)
-        # Failed summaries may be internal instructions; chatting explains them instead.
-        update["analysis_generated_this_turn"] = update["analysis_result"]["status"] != "failed"
-        return update
+        # update["analysis_generated_this_turn"] = update["analysis_result"]["status"] != "failed"
+        result = update["analysis_result"]
+        # Clarification/failure: chatting writes the only displayed response.
+        if result["status"] != "completed":
+            return {**update, "phase": "respond",
+                    "specialist_instruction": result["question"] or result["summary"]}
+        # Completed: the analysis text itself is the displayed response, unchanged.
+        update["messages"] = [AIMessage(content=result["summary"])]
+        if (state.get("task") or {}).get("email_requested"):
+            return update  # The orchestrator routes to email next.
+        return {**update, "phase": "intake", "task": None, "specialist_instruction": None}
 
     def email_node(state: WorkflowState, config: RunnableConfig):
         return run_specialist(email, "email", state, config)
@@ -290,7 +302,11 @@ def build_graph(
         lambda state: state["next_step"],
         {name: name for name in ("analysis", "email", "chatting")},
     )
-    builder.add_edge("analysis", "orchestrator")
+    builder.add_conditional_edges(
+        "analysis",
+        lambda state: state["phase"],
+        {"respond": "chatting", "working": "orchestrator", "intake": END},
+    )
     builder.add_edge("email", "orchestrator")
 
     return builder.compile(checkpointer=checkpointer, name="inventory_agent").with_config(
