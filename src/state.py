@@ -17,6 +17,8 @@ class TaskContext(TypedDict):
 
 
 class WorkflowState(AgentState):
+    response_language: str
+    email_language: str
     phase: Literal[
         "intake",  # intepret request / new user messages
         "working",  # orchestrator and specialist are handling the task

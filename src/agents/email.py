@@ -8,6 +8,7 @@ from langchain_core.tools import BaseTool
 from langgraph.graph.state import CompiledStateGraph
 
 from src.middlewares.tool_errors import ToolErrorMiddleware
+from src.middlewares.email_language import EmailLanguageMiddleware
 from src.prompts.email_prompt import EMAILING_PROMPT
 from src.state import AgentState
 from src.tools.email import send_email
@@ -16,7 +17,7 @@ EMAIL_TOOLS = (send_email,)
 
 
 def email_agent(
-    model: BaseChatModel, *, tools: Sequence[BaseTool] | None = None
+    model: BaseChatModel, *, tools: Sequence[BaseTool] | None = None, translator=None
 ) -> CompiledStateGraph:
     """Return a runnable create_agent that owns tool binding, execution, and routing."""
     return create_agent(
@@ -27,5 +28,7 @@ def email_agent(
         system_prompt=EMAILING_PROMPT,
         state_schema=AgentState,
         name="email",
-        middleware=[ToolErrorMiddleware()],
+        middleware=[ToolErrorMiddleware(), *(
+            [EmailLanguageMiddleware(translator)] if translator is not None else []
+        )],
     )

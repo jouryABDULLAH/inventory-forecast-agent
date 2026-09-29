@@ -4,6 +4,7 @@ import json
 from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
 from langchain_core.messages import AIMessage
 from langchain_core.output_parsers import PydanticOutputParser
+from langchain_core.outputs import ChatGeneration, ChatResult
 
 
 class ScriptedModel(FakeMessagesListChatModel):
@@ -15,6 +16,14 @@ class ScriptedModel(FakeMessagesListChatModel):
         return self
 
     def _generate(self, *args, **kwargs):
+        messages = args[0]
+        if messages[0].content.startswith(("LANGUAGE_RESOLUTION:", "LANGUAGE_DELIVERY:")):
+            payload = json.loads(messages[1].content)
+            result = ({"text": payload["text"]} if "text" in payload else
+                      {"response_language": "English", "email_language": "English"})
+            return ChatResult(generations=[ChatGeneration(
+                message=AIMessage(content=json.dumps(result))
+            )])
         return super()._generate(*args, **kwargs).model_copy(deep=True)
 
 

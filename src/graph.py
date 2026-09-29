@@ -18,7 +18,8 @@ from src.agents.chatting import chat_agent
 from src.agents.email import email_agent
 from src.agents.orchestrator import orchestrator_agent
 from src.config import Settings
-from src.model import create_model
+from src.model import create_model, create_translator_model
+from src.agents.translation import Translator, _protected
 from src.schemas.chatting import ChatDecision, ChatReply
 from src.schemas.orchestrator import OrchestratorDecision
 from src.schemas.specialist import SpecialistReport, SpecialistResult, ToolResult
@@ -59,7 +60,7 @@ def _context(state: WorkflowState, phase: str, agent: str) -> HumanMessage:
     """
     fields = ("task", "specialist_instruction", "analysis_result", "email_result",
               # "analysis_generated_this_turn",
-              "result_history")
+              "result_history", "response_language", "email_language")
     context = {key: state.get(key) for key in fields}
     if agent != "analysis":
         context["analysis_result"] = _compact(context["analysis_result"])
@@ -128,6 +129,7 @@ def build_graph(
     tools: Sequence[BaseTool] | None = None,
     settings: Settings | None = None,
     checkpointer: BaseCheckpointSaver | None = None,
+    translator: Translator | None = None,
 ) -> CompiledStateGraph:
     """Build chatting -> orchestration -> specialists -> chatting, with conditional edges.
 
@@ -136,6 +138,7 @@ def build_graph(
     """
     settings = settings if settings is not None else Settings()
     model = model if model is not None else create_model(settings)
+    translator = translator or Translator(create_translator_model(settings, model))
 
     # agents:
     chatting = chat_agent(model)
@@ -145,12 +148,18 @@ def build_graph(
         model, tools=None if tools is None else [t for t in tools if t.name != "send_email"]
     )
     email = email_agent(
-        model, tools=None if tools is None else [t for t in tools if t.name == "send_email"]
+        model, tools=None if tools is None else [t for t in tools if t.name == "send_email"],
+        translator=translator,
     )
 
     def chatting_node(state: WorkflowState, config: RunnableConfig):
         responding = state.get("phase") == "respond"
         phase = "respond" if responding else "intake"
+        languages = {key: state.get(key) for key in ("response_language", "email_language")}
+        if not responding:
+            latest_user = next(m for m in reversed(state["messages"]) if m.type == "human")
+            languages = translator.resolve(latest_user.text, languages, config)
+            state = {**state, **languages}
         # Analysis text is now its own message; the separate-display flag is disabled.
         # if not responding:
         #     state = {**state, "analysis_generated_this_turn": False}
@@ -164,6 +173,7 @@ def build_graph(
                 "specialist_instruction": state.get("specialist_instruction"),
                 "email_result": _compact(state["email_result"]),
                 "phase": phase,
+                **languages,
             }
             messages = [latest_user, HumanMessage(content=json.dumps(delivery, ensure_ascii=False))]
         else:
@@ -203,8 +213,20 @@ def build_graph(
                 else:
                     raise
 
+        if not responding and not decision.needs_work:
+            # A direct reply may only restate numbers and IDs stated in earlier results.
+            prior = "\n".join([m.text for m in state["messages"] if m.type == "ai"]
+                              + [r["summary"] for r in state.get("result_history") or []])
+            if not set(_protected(decision.reply or "")) <= set(_protected(prior)):
+                logger.warning("Direct reply has values absent from prior results; delegating")
+                decision = ChatDecision(needs_work=True, reply=None, task={
+                    "request": latest_user.text, "context": "", "email_requested": False,
+                    "recipient_email": None, "proposal_id": None,
+                })
+
         if decision.needs_work:
             return {
+                **languages,
                 "phase": "working",
                 "task": decision.task,
                 "specialist_instruction": None,
@@ -217,7 +239,9 @@ def build_graph(
         # if not reply.strip() and not (responding and state.get("analysis_generated_this_turn")):
         if not reply.strip():
             raise ValueError("A direct response requires a non-empty reply.")
+        reply = translator.translate(reply, state["response_language"], config)
         return {
+            **languages,
             "messages": [AIMessage(content=reply)],
             "phase": "intake",
             "task": None,
@@ -272,6 +296,9 @@ def build_graph(
 
     def run_specialist(agent, name, state, config):
         # Fresh child input per task; nested checkpoint resumes continue paused tool execution.
+        config = {**config, "configurable": {
+            **config.get("configurable", {}), "email_language": state.get("email_language"),
+        }}
         raw = agent.invoke(
             {"messages": [*state["messages"], _context(state, "working", name)]}, config
         )
@@ -291,7 +318,9 @@ def build_graph(
             return {**update, "phase": "respond",
                     "specialist_instruction": result["question"] or result["summary"]}
         # Completed: the analysis text itself is the displayed response, unchanged.
-        update["messages"] = [AIMessage(content=result["summary"])]
+        update["messages"] = [AIMessage(content=translator.translate(
+            result["summary"], state["response_language"], config
+        ))]
         if (state.get("task") or {}).get("email_requested"):
             return update  # The orchestrator routes to email next.
         return {**update, "phase": "intake", "task": None, "specialist_instruction": None}
