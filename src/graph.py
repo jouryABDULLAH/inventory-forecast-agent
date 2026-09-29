@@ -26,11 +26,44 @@ from src.state import WorkflowState
 
 logger = logging.getLogger(__name__)
 
-def _context(state: WorkflowState, phase: str) -> HumanMessage:
-    """Pass explicit workflow context without polluting user-visible history."""
+def _compact(record: dict | None) -> dict | None:
+    """Copy a result without raw tool outputs, adding facts verified from those outputs."""
+    if not record:
+        return record
+    verified = {}
+    for result in record.get("tool_results", []):
+        output = result["output"] if isinstance(result["output"], dict) else {}
+        succeeded = result["status"] == "success"
+        proposal_id = output.get("proposal_id")
+        if result["tool_name"] == "propose_purchase_request" and succeeded and proposal_id:
+            verified.setdefault("saved_proposal_ids", []).append(proposal_id)
+        elif result["tool_name"] == "send_email":
+            sent = succeeded and output.get("status") == "sent" and output.get("message_id")
+            verified["email"] = (
+                {key: output.get(key) for key in ("status", "recipient_email", "message_id")}
+                if sent else {"status": "failed", "error": str(result["output"])}
+            )
+        elif result["tool_name"] == "execute_proposal":
+            verified.setdefault("executions", []).append(
+                {key: output[key] for key in ("proposal_id", "status", "transfers_created",
+                                              "orders_created", "message") if key in output}
+                if succeeded and output else {"status": "error", "error": str(result["output"])}
+            )
+    return {**{k: v for k, v in record.items() if k != "tool_results"}, "verified": verified}
+
+
+def _context(state: WorkflowState, phase: str, agent: str) -> HumanMessage:
+    """Pass explicit workflow context without polluting user-visible history.
+
+    Only analysis receives raw tool outputs; other agents get code-verified facts instead.
+    """
     fields = ("task", "specialist_instruction", "analysis_result", "email_result",
               "analysis_generated_this_turn", "result_history")
     context = {key: state.get(key) for key in fields}
+    if agent != "analysis":
+        context["analysis_result"] = _compact(context["analysis_result"])
+        context["email_result"] = _compact(context["email_result"])
+        context["result_history"] = [_compact(r) for r in context["result_history"] or []]
     context["phase"] = phase
     return HumanMessage(
         content=json.dumps(
@@ -120,7 +153,7 @@ def build_graph(
         if not responding:
             state = {**state, "analysis_generated_this_turn": False}
 
-        messages = [*state["messages"], _context(state, phase)]
+        messages = [*state["messages"], _context(state, phase, "chatting")]
         for attempt in range(2):
             try:
                 agent = responder if responding else chatting
@@ -189,7 +222,8 @@ def build_graph(
                     }
         decision = OrchestratorDecision.model_validate(
             orchestrator.invoke(
-                {"messages": [*state["messages"], _context(state, "working")]}, config
+                {"messages": [*state["messages"], _context(state, "working", "orchestrator")]},
+                config,
             )["structured_response"]
         )
         
@@ -222,7 +256,9 @@ def build_graph(
 
     def run_specialist(agent, name, state, config):
         # Fresh child input per task; nested checkpoint resumes continue paused tool execution.
-        raw = agent.invoke({"messages": [*state["messages"], _context(state, "working")]}, config)
+        raw = agent.invoke(
+            {"messages": [*state["messages"], _context(state, "working", name)]}, config
+        )
         result = _specialist_result(raw, name)
         record = result.model_dump(mode="json")
         return {

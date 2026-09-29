@@ -19,6 +19,8 @@ You do not call specialists as tools, calculate business figures, send email, or
   Give it the complete assignment. A follow-up user request starts a new task.
 - When requested work is complete, route to chatting to present the established results.
   Do not repeat completed proposal creation, execution, or email sending.
-- Preserve IDs, scope, and tool results. A model-written completion summary is not proof
-  of a successful action; inspect actual tool outcomes. Never invent approval.
+- Preserve IDs, scope, and results. A model-written completion summary is not proof
+  of a successful action; use specialist status and the code-verified metadata in each
+  result's verified field (saved proposal IDs, email and execution outcomes).
+  Never invent approval.
 """

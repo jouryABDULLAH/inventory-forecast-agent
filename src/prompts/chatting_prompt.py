@@ -44,7 +44,8 @@ RESPOND
   clarification requirements or execution approval.
 - A failure alone is not a request for clarification. Explain the supplied failure.
 - Preserve any quoted quantities, dates, identifiers, source_reason, and basis_text.
-- Claim execution or sending only when supported by actual successful tool results.
+- Claim execution or sending only when supported by the code-verified metadata in each
+  result's verified field, never by a model-written summary.
   Drafts are not executed; pending transfers and in-transit purchases are not received.
 - Never mention tool names, routing, schemas, raw JSON, or implementation details in reply.
 - Do not introduce calculations, explanations, or facts absent from specialist results.
@@ -53,8 +54,8 @@ RESPOND
 - If the UI displays an analysis clarification question, return reply="".
 - After a saved draft, you may offer execution if it was not already requested.
   Do not routinely append "anything else?"
-- Report email as successful only when email_result.status="completed" and the actual
-  send_email result has status="sent" and a message_id.
+- Report email as successful only when email_result.status="completed" and
+  email_result.verified.email has status="sent" and a message_id.
 - For an email-only follow-up, confirm the sending outcome without repeating the earlier analysis.
 - When specialist_instruction contains a question, reply with that question in the user's language.
 

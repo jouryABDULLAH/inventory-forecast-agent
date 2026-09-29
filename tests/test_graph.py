@@ -116,7 +116,8 @@ def test_analysis_then_email_passes_results(monkeypatch):
         {"messages": [("user", "Analyze and email")]}
     )
     assert sends == ["user@example.com"]
-    assert seen[0]["analysis_result"]["tool_results"][0]["output"]["units_sold"] == 37
+    assert seen[0]["analysis_result"]["summary"] == "Done"
+    assert "tool_results" not in seen[0]["analysis_result"]
     assert result["email_result"]["tool_results"][0]["output"]["message_id"] == "m1"
     assert result["email_result"]["status"] == "completed"
     assert result["email_result"]["question"] is None
@@ -458,7 +459,9 @@ def test_intake_context_resets_flag_but_preserves_history(monkeypatch):
     first = g.invoke({"messages": [("user", "Analyze")]}, config)
     second = g.invoke({"messages": [("user", "Hello")]}, config)
     assert [c["analysis_generated_this_turn"] for c in contexts] == [False, True, False]
-    assert contexts[-1]["result_history"] == first["result_history"]
+    history = contexts[-1]["result_history"]
+    assert [h["summary"] for h in history] == [h["summary"] for h in first["result_history"]]
+    assert all("tool_results" not in h and h["verified"] == {} for h in history)
     assert second["analysis_generated_this_turn"] is False
 
 
@@ -469,3 +472,116 @@ def test_report_summary_is_exact_business_text():
         route("chatting"), answer(""),
     ]).invoke({"messages": [("user", "Analyze")]})
     assert result["analysis_result"]["summary"] == text
+
+
+TASK_CONTEXT = dict(request="Email the report", context="", email_requested=True,
+                    recipient_email="a@example.com", proposal_id="P-1")
+
+
+def _tool(name, output, status="success"):
+    return dict(tool_call_id=name + "-id", tool_name=name, status=status, output=output)
+
+
+def test_non_analysis_contexts_get_verified_metadata_instead_of_tool_results():
+    import copy
+
+    from src.graph import _context
+
+    proposal = _tool("propose_purchase_request", {"proposal_id": "P-2", "version": 1, "orders": []})
+    failed = _tool("execute_proposal", "Donor missing or insufficient available stock", "error")
+    rejected = _tool("execute_proposal", {"proposal_id": "P-1", "status": "rejected",
+                                          "transfers_created": 0, "orders_created": 0})
+    sent = _tool("send_email", {"status": "sent", "recipient_email": "a@example.com",
+                                "message_id": "m1"})
+    analysis = dict(status="failed", question=None, summary="Report", tool_results=[failed])
+    email = dict(status="completed", question=None, summary="Sent", tool_results=[sent])
+    state = {
+        "messages": [], "phase": "respond", "task": TASK_CONTEXT,
+        "specialist_instruction": "Explain", "analysis_result": analysis, "email_result": email,
+        "analysis_generated_this_turn": False,
+        "result_history": [
+            {"agent": "analysis", "status": "completed", "question": None,
+             "summary": "Proposal table", "tool_results": [proposal, rejected]},
+            {"agent": "analysis", **analysis}, {"agent": "email", **email},
+        ],
+    }
+    original = copy.deepcopy(state)
+
+    for agent in ("chatting", "orchestrator", "email"):
+        message = _context(state, "respond", agent).content
+        context = json.loads(message)
+        assert "tool_results" not in message
+        assert context["task"] == TASK_CONTEXT
+        assert context["specialist_instruction"] == "Explain"
+        assert context["phase"] == "respond"
+        assert context["analysis_result"] == {
+            "status": "failed", "question": None, "summary": "Report",
+            "verified": {"executions": [
+                {"status": "error", "error": "Donor missing or insufficient available stock"}
+            ]},
+        }
+        assert context["email_result"]["verified"] == {
+            "email": {"status": "sent", "recipient_email": "a@example.com", "message_id": "m1"}
+        }
+        assert context["result_history"][0] == {
+            "agent": "analysis", "status": "completed", "question": None,
+            "summary": "Proposal table",
+            "verified": {"saved_proposal_ids": ["P-2"], "executions": [
+                {"proposal_id": "P-1", "status": "rejected",
+                 "transfers_created": 0, "orders_created": 0}
+            ]},
+        }
+
+    full = json.loads(_context(state, "working", "analysis").content)
+    assert full["analysis_result"] == analysis
+    assert full["result_history"] == state["result_history"]
+    assert state == original
+
+
+def test_failed_email_is_not_verified_as_sent():
+    from src.graph import _compact
+
+    result = _compact(dict(status="failed", question=None, summary="",
+                           tool_results=[_tool("send_email", "Delivery service unavailable",
+                                               "error")]))
+    assert result["verified"] == {
+        "email": {"status": "failed", "error": "Delivery service unavailable"}
+    }
+
+
+def test_proposal_followup_keeps_verified_id_without_tool_results(monkeypatch):
+    import src.graph as module
+
+    @tool
+    def propose_purchase_request(forecast_period: int) -> str:
+        """Save a controlled draft proposal."""
+        return json.dumps({"proposal_id": "P-9", "version": 1, "purchase_orders": []})
+
+    contexts = []
+    factory = module.chat_agent
+
+    def capture(model, *args):
+        agent = factory(model, *args)
+
+        class Capture:
+            def invoke(self, payload, config):
+                contexts.append(payload["messages"][-1].content)
+                return agent.invoke(payload, config)
+
+        return Capture()
+
+    monkeypatch.setattr(module, "chat_agent", capture)
+    g = graph(
+        [*analysis_flow(call("propose_purchase_request", forecast_period=14), text="Draft P-9"),
+         reply("It is P-9.")],
+        [propose_purchase_request],
+        checkpointer=InMemorySaver(),
+    )
+    config = {"configurable": {"thread_id": "proposal-followup"}}
+    first = g.invoke({"messages": [("user", "Propose")]}, config)
+    g.invoke({"messages": [("user", "Which proposal was that?")]}, config)
+    followup = json.loads(contexts[-1])
+    assert all("tool_results" not in c for c in contexts)
+    assert followup["result_history"][0]["verified"] == {"saved_proposal_ids": ["P-9"]}
+    assert followup["result_history"][0]["summary"] == "Draft P-9"
+    assert first["result_history"][0]["tool_results"][0]["output"]["proposal_id"] == "P-9"
