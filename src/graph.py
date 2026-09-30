@@ -5,6 +5,7 @@ import logging
 from collections.abc import Sequence
 
 from groq import BadRequestError
+from langchain.agents.structured_output import StructuredOutputValidationError
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig
@@ -189,11 +190,13 @@ def build_graph(
                     if responding else ChatDecision.model_validate(output)
                 )
                 break
-            except BadRequestError as exc:
-                body = exc.body if isinstance(exc.body, dict) else {}
-                error = body.get("error", body)
-                if not isinstance(error, dict) or error.get("code") != "json_validate_failed":
-                    raise
+            except (BadRequestError, StructuredOutputValidationError) as exc:
+                # Provider-native structured output is not retried by the agent itself.
+                if isinstance(exc, BadRequestError):
+                    body = exc.body if isinstance(exc.body, dict) else {}
+                    error = body.get("error", body)
+                    if not isinstance(error, dict) or error.get("code") != "json_validate_failed":
+                        raise
                 if attempt == 0:
                     logger.warning("Chatting JSON validation failed during %s; retrying once", phase)
                     schema = "ChatReply JSON object with reply" if responding else (
@@ -260,16 +263,23 @@ def build_graph(
                         "next_step": "chatting",
                         "specialist_instruction": result.summary,
                     }
-        decision = OrchestratorDecision.model_validate(
-            orchestrator.invoke(
-                {"messages": [*state["messages"], _context(state, "working", "orchestrator")]},
-                config,
-            )["structured_response"]
-        )
-        
-        # The model only assigns specialist work. Chatting is reached only through the
-        # code-written routes below, never with the model's instruction as answer material.
-        next_step, instruction = decision.next_step, decision.instruction
+        messages = [*state["messages"], _context(state, "working", "orchestrator")]
+        for attempt in range(2):
+            try:
+                output = orchestrator.invoke({"messages": messages}, config)["structured_response"]
+                break
+            except StructuredOutputValidationError:
+                if attempt == 1:
+                    raise
+                logger.warning("Orchestrator structured output failed validation; retrying once")
+                messages = [*messages, SystemMessage(content=(
+                    "Return only the required OrchestratorDecision JSON object with next_step."
+                ))]
+        decision = OrchestratorDecision.model_validate(output)
+
+        # The model only selects the next specialist, which works from task.request.
+        # Chatting is reached only through the code-written routes below.
+        next_step, instruction = decision.next_step, None
         task = state["task"]
         if next_step == "email" and not (task and task["email_requested"]):
             # Email was not requested; the task's work belongs to analysis.

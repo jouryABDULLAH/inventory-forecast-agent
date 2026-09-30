@@ -14,7 +14,7 @@ from src.tools._scope import validate_scope
 
 @tool()
 def forecast_demand(
-    target_coverage_period: Annotated[int, Field(strict=True, gt=0)],
+    forecast_period: Annotated[int, Field(strict=True, gt=0)],
     branch_id: str | None = None,
     product_id: str | None = None,
     start_date: str | None = None,
@@ -22,7 +22,7 @@ def forecast_demand(
     period_unit: Literal["days", "weeks", "months"] = "days",
     month: Annotated[str | None, Field(
         description="Set when the user names a calendar month (e.g. 'أكتوبر', 'October'). "
-                    "For a single named future month, explicitly set target_coverage_period=1 "
+                    "For a single named future month, explicitly set forecast_period=1 "
                     "and period_unit='months'. Never use this for historical sales dates."
     )] = None,
 ) -> str:
@@ -36,11 +36,11 @@ def forecast_demand(
     Returns a JSON-encoded list sorted by branch/SKU; no matching pairs returns "[]".
 
     Ask for a future period if missing; never invent a target coverage period.
-    Pass the user's count as target_coverage_period and unit as period_unit.
+    Pass the user's count as forecast_period and unit as period_unit.
     Days are unchanged; weeks multiply by 7; months default to 30 days each.
     Optional month accepts English names/abbreviations (case-insensitive) or Arabic
     names with an optional 'شهر' prefix, only with period_unit='months'. For one named
-    future month, explicitly pass target_coverage_period=1 and period_unit='months'.
+    future month, explicitly pass forecast_period=1 and period_unit='months'.
     February/Feb uses 28 days, April 30, January 31, etc. February always
     uses 28; multiple months repeat that length, not successive calendar months.
     All forecasts use average DAILY units multiplied by the converted day count.
@@ -60,7 +60,7 @@ def forecast_demand(
         validate_scope(transactions, branch_id, product_id)
         result = forecasting.forecast_demand(
             transactions=transactions,
-            target_coverage_period=target_coverage_period,
+            target_coverage_period=forecast_period,
             branch_id=branch_id,
             product_id=product_id,
             start_date=start_date,

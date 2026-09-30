@@ -54,7 +54,7 @@ def test_converted_forecasts_use_daily_average(monkeypatch, frames):
                 {
                     "branch_id": "Riyadh",
                     "product_id": "003",
-                    "target_coverage_period": period,
+                    "forecast_period": period,
                     "period_unit": unit,
                     "month": month,
                 }
@@ -199,7 +199,7 @@ def test_tools_load_once_and_require_horizon(monkeypatch, frames):
         json.loads(registered["forecast_demand"].invoke(args))
     history_loader.reset_mock()
     demand = json.loads(
-        registered["forecast_demand"].invoke({**args, "target_coverage_period": 14})
+        registered["forecast_demand"].invoke({**args, "forecast_period": 14})
     )
     history_loader.assert_called_once_with()
     json.dumps([result, demand], allow_nan=False)
@@ -233,7 +233,7 @@ def test_unfiltered_forecast_tool_loads_once(monkeypatch, frames):
     loader = Mock(return_value=frames[0])
     monkeypatch.setattr(forecasting, "load_transactions", loader)
     result = json.loads(
-        forecasting.forecast_demand.invoke({"target_coverage_period": 2, "period_unit": "weeks"})
+        forecasting.forecast_demand.invoke({"forecast_period": 2, "period_unit": "weeks"})
     )
     loader.assert_called_once_with()
     assert len(result) == 2

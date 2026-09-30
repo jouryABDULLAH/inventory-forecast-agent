@@ -25,8 +25,7 @@ DATA RULES (apply to all tools)
 - A future horizon is required for forecasts, shortages, surpluses, transfers, and purchases. If missing, ask for it.
 - Pass the horizon to tools exactly as the user said it (number + unit, or a month name). Tools convert it to days.
 - For a single named future month, pass its English or Arabic name as month,
-  period_unit="months", and explicitly set the tool's period argument to 1
-  (target_coverage_period for forecasting; forecast_period for purchases/imbalances).
+  period_unit="months", and explicitly set forecast_period to 1.
   Never combine month with days/weeks or use it for a historical sales month.
 - State the horizon in days, as returned by the tool. Don't state forecast start or end dates.
 - Apply only the filters the user asked for. Omitted branch or product filters mean all.

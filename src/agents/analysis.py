@@ -19,7 +19,7 @@ from src.tools.execution import execute_proposal
 from src.tools.forecasting import forecast_demand
 from src.tools.inventory import calculate_stock_coverage, query_inventory
 from src.tools.overview import get_data_overview
-from src.tools.purchasing import propose_purchase_request
+from src.tools.purchasing import get_proposal_details, propose_purchase_request
 from src.tools.sales import (
     calculate_daily_units_average,
     calculate_weekly_units_average,
@@ -43,6 +43,7 @@ ANALYSIS_TOOLS = (
     find_slow_moving_items,
     find_stock_imbalances,
     propose_purchase_request,
+    get_proposal_details,
     execute_proposal,
 )
 
@@ -61,8 +62,9 @@ def analysis_agent(
     )
     reporter = model.with_structured_output(SpecialistClassification, method="json_schema")
     report_instructions = (
-        "The input has task_request, specialist_instruction, tool_evidence (the actual tool "
-        "calls of this run and their status), and final_response. "
+        "The first input has task_request, specialist_instruction, and tool_evidence (the "
+        "actual tool calls of this run and their status). The second input is "
+        "final_response as plain text. "
         "Return only status and question. Do not rewrite or summarize the response. "
         "Classify whether the requested task was completed. First check tool_evidence: "
         "if the tool that performs the requested work succeeded (for example, a proposal "
@@ -93,7 +95,6 @@ def analysis_agent(
             "specialist_instruction": context.get("specialist_instruction"),
             "tool_evidence": [{"tool": m.name, "status": m.status}
                               for m in messages[start:] if m.type == "tool"],
-            "final_response": final_text,
         }
         # Retry only formatting; the preceding business step is checkpointed separately.
         result = reporter.with_retry(
@@ -101,6 +102,8 @@ def analysis_agent(
         ).invoke([
             ("system", report_instructions),
             ("user", json.dumps(evidence, ensure_ascii=False)),
+            # Plain text, not JSON: a copied question must keep real line breaks.
+            ("user", final_text),
         ], config)
         
         return {"structured_response": SpecialistReport(

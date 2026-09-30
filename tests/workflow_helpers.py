@@ -47,7 +47,7 @@ def intake(email_requested=False, recipient_email=None, proposal_id=None):
 
 
 def route(node):
-    return call("OrchestratorDecision", next_step=node, instruction="Perform the requested step.")
+    return call("OrchestratorDecision", next_step=node)
 
 
 def report(summary="Done", status="completed", question=None):

@@ -143,6 +143,30 @@ def test_unrequested_email_routes_to_analysis_not_chatting():
     assert result.get("email_result") is None
 
 
+def test_analysis_works_from_task_request_without_orchestrator_instruction(monkeypatch):
+    import src.graph as module
+
+    contexts = []
+    factory = module.analysis_agent
+
+    def capture(model, **kwargs):
+        agent = factory(model, **kwargs)
+
+        class Capture:
+            def invoke(self, payload, config):
+                contexts.append(json.loads(payload["messages"][-1].content))
+                return agent.invoke(payload, config)
+
+        return Capture()
+
+    monkeypatch.setattr(module, "analysis_agent", capture)
+    graph([intake(), route("analysis"), AIMessage(content="Done"), report()]).invoke(
+        {"messages": [("user", "Forecast milk")]}
+    )
+    assert contexts[0]["specialist_instruction"] is None
+    assert contexts[0]["task"]["request"] == "Perform the requested work"
+
+
 def test_needs_input_returns_to_chatting_without_extra_orchestrator_call():
     result = graph(
         [
@@ -370,14 +394,16 @@ def test_report_failure_resumes_without_repeating_business_tools(monkeypatch):
     result = g.invoke(None, config)
     assert calls == [1]
     assert len(attempts) == 2
-    assert len(attempts[0]) == 2
+    # Requirement change: final_response is sent as plain text after the JSON evidence.
+    assert len(attempts[0]) == 3
     assert attempts[0][0][0] == "system"
     assert attempts[0][1] == ("user", json.dumps({
         "task_request": "Perform the requested work",
-        "specialist_instruction": "Perform the requested step.",
+        # Requirement change: the orchestrator no longer writes an instruction.
+        "specialist_instruction": None,
         "tool_evidence": [{"tool": "save", "status": "success"}],
-        "final_response": "Saved",
     }))
+    assert attempts[0][2] == ("user", "Saved")
     assert result["analysis_result"]["tool_results"][0]["output"] == {"saved": True}
 
 

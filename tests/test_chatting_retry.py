@@ -3,6 +3,7 @@ import json
 import httpx
 import pytest
 from groq import BadRequestError
+from langchain.agents.structured_output import StructuredOutputValidationError
 
 import src.graph as workflow
 from src.config import Settings
@@ -94,3 +95,63 @@ def test_intake_retry_can_succeed(monkeypatch):
     result = graph.invoke({"messages": [("user", "Hi")]})
     assert len(attempts) == 2
     assert result["messages"][-1].content == "Hello"
+
+
+def invalid_output(name):
+    source = ValueError("task.email_requested: Field required")
+    return StructuredOutputValidationError(name, source, AIMessage(content="{}"))
+
+
+def test_intake_retries_structured_output_validation_error(monkeypatch):
+    attempts = inject_failures(monkeypatch, [invalid_output("ChatDecision")], "intake")
+    graph = workflow.build_graph(model=ScriptedModel(responses=[reply("Hello")]),
+                                 tools=[], settings=Settings(_env_file=None))
+    result = graph.invoke({"messages": [("user", "Hi")]})
+    assert len(attempts) == 2
+    assert "ChatDecision JSON" in attempts[1][-1].content
+    assert result["messages"][-1].content == "Hello"
+
+
+def inject_orchestrator_failures(monkeypatch, errors):
+    factory = workflow.orchestrator_agent
+    attempts = []
+
+    def build(model):
+        agent = factory(model)
+
+        class Orchestrator:
+            def invoke(self, payload, config):
+                attempts.append(list(payload["messages"]))
+                if len(attempts) <= len(errors):
+                    raise errors[len(attempts) - 1]
+                return agent.invoke(payload, config)
+
+        return Orchestrator()
+
+    monkeypatch.setattr(workflow, "orchestrator_agent", build)
+    return attempts
+
+
+def test_orchestrator_retries_structured_output_validation_error(monkeypatch):
+    attempts = inject_orchestrator_failures(monkeypatch, [invalid_output("OrchestratorDecision")])
+    graph = workflow.build_graph(
+        model=ScriptedModel(responses=[
+            intake(), route("analysis"), AIMessage(content="Sold 37 units."), report(),
+        ]),
+        tools=[], settings=Settings(_env_file=None),
+    )
+    result = graph.invoke({"messages": [("user", "Sales")]})
+    assert len(attempts) == 2
+    assert "OrchestratorDecision JSON" in attempts[1][-1].content
+    assert result["messages"][-1].content == "Sold 37 units."
+
+
+def test_orchestrator_validation_error_propagates_after_one_retry(monkeypatch):
+    errors = [invalid_output("OrchestratorDecision"), invalid_output("OrchestratorDecision")]
+    attempts = inject_orchestrator_failures(monkeypatch, errors)
+    graph = workflow.build_graph(model=ScriptedModel(responses=[intake()]),
+                                 tools=[], settings=Settings(_env_file=None))
+    with pytest.raises(StructuredOutputValidationError) as raised:
+        graph.invoke({"messages": [("user", "Sales")]})
+    assert raised.value is errors[-1]
+    assert len(attempts) == 2

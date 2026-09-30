@@ -13,8 +13,4 @@ class OrchestratorDecision(BaseModel):
         )
     )
 
-    instruction: str = Field(description=(
-        "Assignment for the selected specialist, referencing the request, relevant scope, "
-        "and established results. Never include answers, figures, or conclusions; do not "
-        "invent facts or approval."
-    ))
+    ## plam

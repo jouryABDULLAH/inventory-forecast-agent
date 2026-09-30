@@ -16,7 +16,7 @@ from src.tools import forecasting, inventory, sales
             "start_date": "2026-09-02", "end_date": "2026-09-02", "branch_id": "Riyadh",
         }),
         (sales.get_sales_breakdown, {"group_by": "branch", "metric": "units"}),
-        (forecasting.forecast_demand, {"target_coverage_period": 7}),
+        (forecasting.forecast_demand, {"forecast_period": 7}),
     ],
 )
 def test_empty_result_serializes_directly_and_in_tool_message(monkeypatch, tool, arguments):
