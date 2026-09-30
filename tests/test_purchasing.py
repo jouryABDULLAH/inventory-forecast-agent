@@ -63,6 +63,7 @@ def test_partial_coverage_and_read_only(sources):
             "covered_by_transfer": 0,
             "partially_covered": 1,
             "need_purchase": 1,
+            "total_purchase_units": 40,
             "transfer_count": 1,
         },
         "transfers": [
@@ -107,6 +108,7 @@ def test_coverage_and_ceiling(sources, donor_stock, recipient_stock, deficits, t
     assert result["summary"]["shortages_found"] == deficits
     assert result["summary"]["transfer_count"] == transfers
     assert result["summary"]["need_purchase"] == int(quantity is not None)
+    assert result["summary"]["total_purchase_units"] == (quantity or 0)
     assert [
         (order["branch"], order["product"], order["sku"], order["quantity"])
         for order in result["purchase_orders"]
@@ -117,6 +119,16 @@ def test_coverage_and_ceiling(sources, donor_stock, recipient_stock, deficits, t
 def test_missing_scope(sources, filters):
     with pytest.raises(ToolException, match="Unknown .*Available values"):
         invoke(**filters)
+
+
+def test_total_purchase_units_across_branches_is_saved(sources):
+    _, inv, _ = sources
+    inv["current_stock"] = [0, 0]
+    result = invoke()
+    assert len(result["purchase_orders"]) == 2
+    assert result["summary"]["total_purchase_units"] == 200
+    saved = db.get_proposal(result["proposal_id"])
+    assert saved["payload"]["summary"]["total_purchase_units"] == 200
 
 
 def test_stages_match_composite_domain_result(sources, monkeypatch):

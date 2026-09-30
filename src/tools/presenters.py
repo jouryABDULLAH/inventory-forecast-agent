@@ -83,6 +83,7 @@ def replenishment_payload(
                 1 for order in purchase_orders if order["basis"]["received_by_transfer"] > 0
             ),
             "need_purchase": len(result["purchase_requests"]),
+            "total_purchase_units": sum(order["quantity"] for order in purchase_orders),
             "transfer_count": len(redistribution["transfers"]),
         },
         "transfers": [

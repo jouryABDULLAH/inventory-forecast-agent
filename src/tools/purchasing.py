@@ -54,6 +54,7 @@ def propose_purchase_request(
     Output notes:
     - period_start / period_end are the resolved historical dates; horizon_days is future coverage.
     - Quantities are whole units. basis explains each purchase quantity.
+    - summary.total_purchase_units sums the final rounded purchase quantities, excluding transfers.
     - Incoming stock is assumed to arrive within the horizon.
     - Empty purchase_orders means no purchase is needed.
     """
