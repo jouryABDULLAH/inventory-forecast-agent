@@ -26,6 +26,11 @@ class WorkflowState(AgentState):
     ]
 
     task: TaskContext | None
+    
+    # plan-then-execute state here. default none
+    # plan
+    # step_idx
+
     next_step: Literal["analysis", "email", "chatting"]
     specialist_instruction: str | None  # Written by orchestrator, read by the selected node.
 

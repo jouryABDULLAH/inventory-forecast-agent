@@ -12,6 +12,25 @@ from src.domain.inventory import filter_inventory
 EPS = 1e-6
 
 
+def largest_surplus(rows: list[dict], branch_id=None, product_id=None) -> dict | None:
+    """Select the maximum projected surplus among already-filtered pairs, retaining ties."""
+    surplus = [row for row in rows if row["status"] == "surplus"]
+    if not surplus:
+        return None
+    maximum = max(row["projected_balance"] for row in surplus)
+    winners = sorted(
+        (row for row in surplus if row["projected_balance"] == maximum),
+        key=lambda row: (row["branch"], row["sku"]),
+    )
+    return {
+        "scope": {"branch_id": branch_id, "product_id": product_id,
+                  "forecast_horizon_days": winners[0]["forecast_horizon_days"]},
+        "units": maximum,
+        "pairs": [{key: row.get(key) for key in ("branch", "sku", "product_name")}
+                  for row in winners],
+    }
+
+
 def validate_inventory_pairs(inventory: pd.DataFrame) -> None:
     """Reject repeated (branch, sku) stock rows naming the offending pairs."""
     duplicates = inventory.loc[inventory.duplicated(["branch", "sku"], keep=False)]

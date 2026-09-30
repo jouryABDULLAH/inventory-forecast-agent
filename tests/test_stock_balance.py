@@ -146,7 +146,7 @@ def test_tool_distinguishes_balanced_from_no_match(monkeypatch, frames, product,
             {"forecast_period": 14, "branch_id": "B", "product_id": product}
         )
     )
-    assert result == {"matched_pairs": matched, "imbalances": []}
+    assert result == {"matched_pairs": matched, "imbalances": [], "largest_surplus": None}
 
 
 def test_tool_rejects_unknown_product(monkeypatch, frames):

@@ -47,6 +47,11 @@ def find_stock_imbalances(
     selected historical period, so expected demand is assumed zero. Explain this
     data limitation when relevant; it does not establish that future demand is zero.
     Duplicate inventory pairs are rejected.
+    largest_surplus gives the maximum projected surplus within the requested scope,
+    with all exactly tied pairs sorted by branch/SKU; null means no surplus.
+    With no product filter this ranks individual branch/SKU pairs, not branch totals.
+    To compare one product across all branches, supply product_id and omit branch_id.
+    This includes incoming stock and is not the stock physically transferable now.
     """
     # finds shortage/excess across branches
     # Assumption: all incoming_qty arrives within the forecast horizon.
@@ -64,6 +69,9 @@ def find_stock_imbalances(
             end_date,
             period_unit,
             month,
+        )
+        result["largest_surplus"] = stock_balance.largest_surplus(
+            result["imbalances"], branch_id, product_id
         )
         return json.dumps(result, ensure_ascii=False)
     except ValueError as exc:

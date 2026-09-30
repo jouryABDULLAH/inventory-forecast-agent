@@ -12,10 +12,41 @@ from src.domain.inventory import filter_inventory, find_slow_moving_items
 from src.domain.sales import resolve_dates
 from src.service.data import load_transactions
 from src.service.db import get_inventory_state as load_inventory
-from src.service.db import save_proposal
+from src.service.db import get_proposal, save_proposal
 from src.tools import presenters
 from src.tools._progress import report_progress
 from src.tools._scope import validate_scope
+
+
+@tool()
+def get_proposal_details(proposal_id: str) -> str:
+    """Read one saved proposal by its exact ID; never create or execute a proposal.
+
+    Returns its saved scope, horizon, historical dates, purchase lines, transfers,
+    basis and recorded reasons, plus current proposal status, version and timestamps.
+    summary.total_purchase_units is computed from saved purchase quantities, excluding
+    transfers, including for older proposals. No current inventory or sales are read.
+    Lines remain proposals: status determines whether they were executed, and
+    transfers_executed does not mean purchases were executed. Execution is not receipt.
+    Missing donor explanations are not evidence of why a branch was excluded.
+    Unknown IDs return a tool error; do not substitute the newest proposal.
+    """
+    try:
+        report_progress("جارٍ استرجاع تفاصيل المقترح…")
+        proposal = get_proposal(proposal_id)
+        payload = proposal["payload"]
+        result = {
+            **payload,
+            "proposal_id": proposal["id"],
+            **{key: proposal[key] for key in ("version", "status", "created_at", "executed_at")},
+            "summary": {
+                **payload.get("summary", {}),
+                "total_purchase_units": sum(row["quantity"] for row in payload["purchase_orders"]),
+            },
+        }
+        return json.dumps(result, ensure_ascii=False, allow_nan=False)
+    except ValueError as exc:
+        raise ToolException(str(exc)) from exc
 
 
 @tool()
