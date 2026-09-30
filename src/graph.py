@@ -228,7 +228,7 @@ def build_graph(
             return {
                 **languages,
                 "phase": "working",
-                "task": decision.task,
+                "task": decision.task, # type: ignore
                 "specialist_instruction": None,
                 "analysis_result": None,
                 "email_result": None,
@@ -258,7 +258,7 @@ def build_graph(
                     return {
                         "phase": "respond",
                         "next_step": "chatting",
-                        "specialist_instruction": result.question or result.summary,
+                        "specialist_instruction": result.summary,
                     }
         decision = OrchestratorDecision.model_validate(
             orchestrator.invoke(
@@ -316,7 +316,7 @@ def build_graph(
         # Clarification/failure: chatting writes the only displayed response.
         if result["status"] != "completed":
             return {**update, "phase": "respond",
-                    "specialist_instruction": result["question"] or result["summary"]}
+                    "specialist_instruction": result["summary"]}
         # Completed: the analysis text itself is the displayed response, unchanged.
         update["messages"] = [AIMessage(content=translator.translate(
             result["summary"], state["response_language"], config

@@ -102,6 +102,7 @@ def analysis_agent(
             ("system", report_instructions),
             ("user", json.dumps(evidence, ensure_ascii=False)),
         ], config)
+        
         return {"structured_response": SpecialistReport(
             **result.model_dump(), summary=final_text
         )}

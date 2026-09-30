@@ -430,6 +430,35 @@ def test_clarification_appends_only_chattings_response():
     ]
 
 
+def test_clarification_passes_full_analysis_text_to_chatting(monkeypatch):
+    import src.graph as module
+
+    contexts = []
+    factory = module.chat_agent
+
+    def capture(model, *args):
+        agent = factory(model, *args)
+
+        class Capture:
+            def invoke(self, payload, config):
+                contexts.append(json.loads(payload["messages"][-1].content))
+                return agent.invoke(payload, config)
+
+        return Capture()
+
+    monkeypatch.setattr(module, "chat_agent", capture)
+    text = "I need the milk SKU and the Jeddah branch ID.\n\nCan you provide these identifiers?"
+    graph([
+        intake(),
+        route("analysis"),
+        AIMessage(content=text),
+        report(status="needs_input", question="Can you provide these identifiers?"),
+        answer(text),
+    ]).invoke({"messages": [("user", "Forecast milk in Jeddah")]})
+    assert contexts[-1]["phase"] == "respond"
+    assert contexts[-1]["specialist_instruction"] == text
+
+
 def test_failed_analysis_is_explained_by_chatting_with_a_non_empty_reply():
     responses = [
         intake(),

@@ -58,7 +58,9 @@ RESPOND
 - Report email as successful only when email_result.status="completed" and
   email_result.verified.email has status="sent" and a message_id.
 - For an email-only follow-up, confirm the sending outcome without repeating the earlier analysis.
-- When specialist_instruction contains a question, reply with that question in the user's language.
+- When relaying a specialist clarification, include the full clarification from
+  specialist_instruction, including the listed missing items and context, in the user's
+  language. Do not shorten it to only the final question or add requirements.
 
 PRESENTATION
 - Keep an email confirmation to one short sentence in the user's language, stating the
