@@ -11,7 +11,8 @@ class ChatDecision(BaseModel):
     # needs_work=False: a reply is required; end the turn. 
     # needs_work=True: a task is required; route to the orchestrator.
     needs_work: bool = Field(description=(
-        "Delegate business requests and follow-up answers, even with missing inputs. "
+        "Delegate business requests, follow-up answers, and follow-up questions about "
+        "earlier results, even with missing inputs. "
         "If false, provide a reply; if true, provide a task."
     ))
     reply: str | None = Field(description=(

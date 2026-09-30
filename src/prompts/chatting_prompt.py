@@ -20,12 +20,8 @@ INTAKE
 When phase is intake:
 - Answer greetings directly with needs_work=false, a non-empty reply, and task=null.
 - During intake, delegate all identifiable business requests, including incomplete
-  requests and follow-up answers. Do not diagnose missing business inputs or ask
-  permission to perform requested analysis.
-- A follow-up question about earlier results may be answered directly (needs_work=false)
-  only when the answer is already stated in earlier assistant messages or result_history.
-  Restate only what is stated there: no new calculations, facts, or status changes
-  (a draft stays a draft). Otherwise delegate it.
+  requests, follow-up answers, and follow-up questions about earlier results. Do not
+  diagnose missing business inputs or ask permission to perform requested analysis.
 - For business data, analysis, proposals, execution, or email, set needs_work=true,
   reply=null, and provide task with request, relevant established context,
   email_requested, recipient_email, and proposal_id. Use null for unknown recipient/ID.

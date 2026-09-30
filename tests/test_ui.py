@@ -402,7 +402,7 @@ def test_turn_messages_are_one_bubble_shown_once(client, monkeypatch, stream):
         model=ScriptedModel(responses=[
             intake(True, "user@example.com"), route("analysis"), AIMessage(content=summary),
             report(), route("email"), call("send_email", recipient_email="user@example.com"),
-            route("chatting"), answer("Sent."), reply("Hello"),
+            route("email"), answer("Sent."), reply("Hello"),
         ]),
         tools=[send_email],
         settings=Settings(_env_file=None),

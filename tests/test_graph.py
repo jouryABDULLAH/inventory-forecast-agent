@@ -109,7 +109,7 @@ def test_analysis_then_email_passes_results(monkeypatch):
         report(),
         route("email"),
         call("send_email", recipient_email="user@example.com"),
-        route("chatting"),
+        route("email"),
         answer("Analysis emailed."),
     ]
     result = graph(responses, [query_sales, send_email]).invoke(
@@ -123,14 +123,23 @@ def test_analysis_then_email_passes_results(monkeypatch):
     assert result["email_result"]["question"] is None
 
 
-@pytest.mark.parametrize(
-    "requested,recipient", [(False, None), (True, None), (True, "user@example.com")]
-)
+@pytest.mark.parametrize("requested,recipient", [(True, None), (True, "user@example.com")])
 def test_email_requires_intent_recipient_and_established_results(requested, recipient):
     result = graph(
         [intake(requested, recipient), route("email"), answer("Need clarification")]
     ).invoke({"messages": [("user", "Help")]})
     assert result["messages"][-1].content == "Need clarification"
+    assert result.get("email_result") is None
+
+
+def test_unrequested_email_routes_to_analysis_not_chatting():
+    # Requirement change: chatting needs a current-task specialist result, so an
+    # unrequested email choice runs analysis instead of answering in chatting.
+    result = graph(
+        [intake(), route("email"), AIMessage(content="Sold 37 units."), report()]
+    ).invoke({"messages": [("user", "Help")]})
+    assert result["messages"][-1].content == "Sold 37 units."
+    assert result["analysis_result"]["status"] == "completed"
     assert result.get("email_result") is None
 
 
@@ -354,7 +363,7 @@ def test_report_failure_resumes_without_repeating_business_tools(monkeypatch):
         return '{"saved": true}'
 
     g = graph([intake(), route("analysis"), call("save"), AIMessage(content="Saved"),
-               route("chatting"), answer("Saved")], [save], checkpointer=InMemorySaver())
+               route("email"), answer("Saved")], [save], checkpointer=InMemorySaver())
     config = {"configurable": {"thread_id": "formatter-failure"}}
     with pytest.raises(RuntimeError, match="Formatter unavailable"):
         g.invoke({"messages": [("user", "Save")]}, config)
@@ -404,7 +413,7 @@ def test_analysis_plus_email_appends_analysis_then_confirmation():
             report(ANALYSIS_MD),
             route("email"),
             call("send_email", recipient_email="user@example.com"),
-            route("chatting"),
+            route("email"),
             answer("Sent to `user@example.com`."),
         ],
         [query_sales, send_email],

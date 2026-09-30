@@ -6,16 +6,15 @@ class OrchestratorDecision(BaseModel):
     
     model_config = ConfigDict(extra="forbid")
     
-    next_step: Literal["analysis", "email", "chatting"] = Field(
+    next_step: Literal["analysis", "email"] = Field(
         description=(
-            "Next graph node: analysis for business/inventory analysis, proposals, or execution; "
-            "email for explicitly requested emailing of established results; "
-            "chatting when work is complete."
+            "Specialist to run next: analysis for business/inventory analysis, proposals, or "
+            "execution; email for explicitly requested emailing of established results."
         )
     )
-    
+
     instruction: str = Field(description=(
-        "Focused instructions for the selected node/specialist, referencing the request, "
-        "relevant scope, and established results. For chatting, specify the outcome "
-        "to explain. Do not invent facts or approval."
+        "Assignment for the selected specialist, referencing the request, relevant scope, "
+        "and established results. Never include answers, figures, or conclusions; do not "
+        "invent facts or approval."
     ))

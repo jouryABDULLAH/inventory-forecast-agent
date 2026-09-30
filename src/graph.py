@@ -267,21 +267,21 @@ def build_graph(
             )["structured_response"]
         )
         
+        # The model only assigns specialist work. Chatting is reached only through the
+        # code-written routes below, never with the model's instruction as answer material.
         next_step, instruction = decision.next_step, decision.instruction
+        task = state["task"]
+        if next_step == "email" and not (task and task["email_requested"]):
+            # Email was not requested; the task's work belongs to analysis.
+            next_step, instruction = "analysis", None
         # One invocation per specialist per user task. Each agent can call many tools.
-        if next_step in ("analysis", "email") and state.get(next_step + "_result") is not None:
+        if state.get(next_step + "_result") is not None:
             next_step, instruction = (
                 "chatting",
                 "Explain the completed results; do not repeat actions.",
             )
         if next_step == "email":
-            task = state["task"]
-            if not task or not task["email_requested"]:
-                next_step, instruction = (
-                    "chatting",
-                    "Email was not requested; present available results.",
-                )
-            elif not task["recipient_email"]:
+            if not task["recipient_email"]:
                 next_step, instruction = "chatting", "Ask the user for the recipient email address."
             elif not (state.get("analysis_result") or state.get("result_history")):
                 next_step, instruction = (
