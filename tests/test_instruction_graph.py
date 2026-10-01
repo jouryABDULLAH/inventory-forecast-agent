@@ -42,10 +42,14 @@ def test_checked_analysis_is_delivered_without_chatting_rewrite():
     assert result["next_step"] == "end"
 
 
+def issue(category, quote, detail="Fix the plan."):
+    return {"category": category, "evidence_quote": quote, "detail": detail}
+
+
 def test_comparison_reconstructs_before_specialists_run():
     result = run([
         intake(), call("Instructions", instructions=steps("Forecast 14 days")),
-        call("InstructionReview", issues=["14 days was invented; Jeddah omitted"]),
+        call("InstructionReview", issues=[issue("missing_part", "Jeddah", "Jeddah omitted")]),
         call("Instructions", instructions=steps("Analyse Jeddah inventory")),
         call("InstructionReview", issues=[]),
         call("InstructionRoutes", next_steps=["analysis"]),
@@ -55,17 +59,57 @@ def test_comparison_reconstructs_before_specialists_run():
     assert len(result["result_history"]) == 1
 
 
-def test_repeated_comparison_failure_never_executes_specialists():
+def test_remaining_blocking_errors_never_execute_specialists():
+    # Requirement change: only blocking code checks (e.g. addresses) stop the plan now.
     result = run([
-        intake(), call("Instructions", instructions=steps("Invented")),
-        call("InstructionReview", issues=["Incorrect scope"]),
-        call("Instructions", instructions=steps("Still invented")),
-        call("InstructionReview", issues=["Incorrect scope"]),
+        intake(), call("Instructions", instructions=steps("Email x@invented.com")),
+        call("InstructionReview", issues=[]),
+        call("Instructions", instructions=steps("Email y@invented.com")),
+        call("InstructionReview", issues=[]),
         answer("Unable to prepare the request accurately."),
     ])
     assert result["analysis_result"] is None
     assert result["email_result"] is None
     assert result["decomposition_attempts"] == 2
+    assert "y@invented.com" in result["comparison_issues"][0]
+
+
+def test_remaining_advisory_issues_are_logged_and_the_plan_runs():
+    result = run([
+        intake(), call("Instructions", instructions=steps("Analyse inventory")),
+        call("InstructionReview", issues=[issue("missing_part", "Jeddah")]),
+        call("Instructions", instructions=steps("Analyse inventory")),
+        call("InstructionReview", issues=[issue("missing_part", "Jeddah")]),
+        call("InstructionRoutes", next_steps=["analysis"]),
+        AIMessage(content="Findings."), report(),
+    ])
+    assert result["decomposition_attempts"] == 2
+    assert result["messages"][-1].text == "Findings."
+
+
+def test_issues_without_verbatim_evidence_are_dropped():
+    result = run([
+        intake(), call("Instructions", instructions=steps("Analyse Jeddah inventory")),
+        call("InstructionReview", issues=[issue("changed_value", "Riyadh stock")]),
+        call("InstructionRoutes", next_steps=["analysis"]),
+        AIMessage(content="Findings."), report(),
+    ])
+    assert result["decomposition_attempts"] == 1
+    assert result["messages"][-1].text == "Findings."
+
+
+@pytest.mark.parametrize("instruction,errors", [
+    ("Email the summary to jours-222@outlook", 0),      # malformed but exactly as typed
+    ("Email the summary to jours-222@outlook.com", 1),  # "repaired" address is rejected
+    ("Email the summary to someone@else.com", 1),
+    ("Summarize Jeddah sales.", 0),
+])
+def test_addresses_must_match_what_the_user_wrote(instruction, errors):
+    from src.graph import _address_errors
+
+    found = _address_errors([{"id": "s1", "instruction": instruction, "depends_on": []}],
+                            ["أرسل مبيعات جدة لـ jours-222@outlook"])
+    assert len(found) == errors
 
 
 def test_invalid_route_order_stops_before_email():

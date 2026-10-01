@@ -41,10 +41,22 @@ class Instructions(BaseModel):
         return self
 
 
+class ReviewIssue(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    category: Literal[
+        "missing_part", "extra_part", "wrong_order", "wrong_dependency", "changed_value"
+    ] = Field(description="Kind of mismatch between the plan and the user's request.")
+    evidence_quote: str = Field(description=(
+        "Exact words copied from the user's messages that the issue relies on; for "
+        "extra_part, exact words copied from the instruction that adds it."
+    ))
+    detail: str = Field(description="What is wrong and how the plan should change.")
+
+
 class InstructionReview(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    issues: list[str] = Field(description=(
-        "Empty only if faithful; otherwise specific invented, omitted, or changed request details."
+    issues: list[ReviewIssue] = Field(description=(
+        "Empty only if faithful; otherwise each mismatch with its exact evidence quote."
     ))
 
 
