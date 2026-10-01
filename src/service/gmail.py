@@ -25,8 +25,8 @@ def _create_client():
     return build("gmail", "v1", credentials=get_credentials(SCOPES), cache_discovery=False)
 
 
-def send_email(recipient_email: str, subject: str, content: str) -> dict[str, str]:
-    """Send once; a transport failure must not trigger a blind resend."""
+def validate_email(recipient_email: str, subject: str, content: str) -> None:
+    """Validate an editable draft without contacting Gmail."""
     recipient_email = recipient_email.strip()
     if any(character in recipient_email + subject for character in "\r\n"):
         raise EmailSendError("Recipient and subject must not contain line breaks.")
@@ -39,8 +39,14 @@ def send_email(recipient_email: str, subject: str, content: str) -> dict[str, st
         raise EmailSendError("Provide one valid email address, such as user@example.com.") from exc
     if not subject.strip() or not content.strip():
         raise EmailSendError("Email subject and content must not be empty.")
+
+
+def send_email(recipient_email: str, subject: str, content: str) -> dict[str, str]:
+    """Send once; a transport failure must not trigger a blind resend."""
+    validate_email(recipient_email, subject, content)
+    recipient_email = recipient_email.strip()
     message = EmailMessage()
-    message["To"] = address
+    message["To"] = recipient_email
     message["Subject"] = subject.strip()
     message.set_content(content, charset="utf-8")
     message.add_alternative(

@@ -2,6 +2,7 @@
 
 import json
 import logging
+import re
 from collections.abc import Sequence
 from uuid import uuid4
 
@@ -44,8 +45,9 @@ def _compact(record: dict | None) -> dict | None:
         elif result["tool_name"] == "send_email":
             sent = succeeded and output.get("status") == "sent" and output.get("message_id")
             verified["email"] = (
-                {key: output.get(key) for key in ("status", "recipient_email", "message_id")}
-                if sent else {"status": "failed", "error": str(result["output"])}
+                {key: output[key] for key in ("status", "recipient_email", "message_id", "subject") if key in output}
+                if sent else {"status": "rejected" if output.get("status") == "rejected" else "failed",
+                              "error": str(result["output"])}
             )
         elif result["tool_name"] == "execute_proposal":
             verified.setdefault("executions", []).append(
@@ -92,6 +94,33 @@ def _source_result(state: WorkflowState, reference: str) -> dict | None:
 
 def _unresolved_sources(state: WorkflowState, step: dict) -> list[str]:
     return [ref for ref in step["depends_on"] if _source_result(state, ref) is None]
+
+
+# Address-shaped text, including malformed addresses such as "name@domain" (no TLD).
+_ADDRESS = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*")
+
+
+def _address_errors(steps: list[dict], user_texts: list[str]) -> list[str]:
+    """Every address in a planned instruction must exactly match one the user wrote.
+
+    Checks provenance only; it does not decide which recipient belongs to which step.
+    """
+    provided = {address for text in user_texts for address in _ADDRESS.findall(text)}
+    allowed = ", ".join(sorted(provided)) or "none"
+    return [
+        f"{step['id']} uses the email address {address}, which the user did not write. "
+        f"Use an address exactly as the user wrote it (user-provided: {allowed})."
+        for step in steps for address in _ADDRESS.findall(step["instruction"])
+        if address not in provided
+    ]
+
+
+def _supported(issue, user_texts: list[str], steps: list[dict]) -> bool:
+    """A review issue counts only if its quote appears verbatim in its evidence source."""
+    quote = issue.evidence_quote.strip()
+    sources = ([step["instruction"] for step in steps] if issue.category == "extra_part"
+               else user_texts)
+    return bool(quote) and any(quote in text for text in sources)
 
 
 def _email_outcome(step_id: str, record: dict, raw: dict) -> dict:
@@ -184,13 +213,16 @@ def _specialist_result(result: dict, name: str) -> SpecialistResult:
             )
         )
     if name == "email":
+        rejected = any(r.tool_name == "send_email" and isinstance(r.output, dict)
+                       and r.output.get("status") == "rejected" for r in outputs)
         sent = next((r for r in outputs if r.tool_name == "send_email"
                      and r.status == "success" and isinstance(r.output, dict)
                      and r.output.get("status") == "sent" and r.output.get("message_id")), None)
         report = SpecialistReport(
             status="completed" if sent else "failed",
             summary=(f"Email sent successfully. Message ID: {sent.output['message_id']}"
-                     if sent else "Email sending is unconfirmed. Do not claim success or resend automatically."),
+                     if sent else "The user rejected the email; nothing was sent." if rejected
+                     else "Email sending is unconfirmed. Do not claim success or resend automatically."),
             question=None,
         )
     else:
@@ -253,7 +285,7 @@ def build_graph(
         if not responding:
             latest_user = next(m for m in reversed(state["messages"]) if m.type == "human")
             languages = translator.resolve(latest_user.text, languages, config)
-            state = {**state, **languages}
+            state = {**state, **languages} # type: ignore
         # Analysis text is now its own message; the separate-display flag is disabled.
         # if not responding:
         #     state = {**state, "analysis_generated_this_turn": False}
@@ -401,21 +433,35 @@ def build_graph(
                 "decomposition_attempts": state["decomposition_attempts"] + 1}
 
     def compare_node(state, config):
+        """Blocking code checks plus advisory model review; at most one reconstruction."""
         output = compare_agent.invoke({"messages": _planning_messages(state)}, config)
-        issues = InstructionReview.model_validate(output["structured_response"]).issues
-        # Earlier-result references must exist; step references are checked by the schema.
-        issues = [
+        review = InstructionReview.model_validate(output["structured_response"])
+        steps = state["instructions"]
+        user_texts = [m.text for m in state["messages"] if m.type == "human"]
+        # Blocking: references to earlier results must exist; addresses must be the user's.
+        blocking = [
             f"{step['id']} depends on {ref}, which is not an earlier result."
-            for step in state["instructions"] for ref in step["depends_on"]
+            for step in steps for ref in step["depends_on"]
             if ref.startswith("R") and _source_result(state, ref) is None
-        ] + issues
-        update = {"comparison_issues": issues}
-        if issues and state["decomposition_attempts"] >= 2:
-            update.update(phase="respond", specialist_instruction=(
+        ] + _address_errors(steps, user_texts)
+        # Advisory: only issues whose quote appears verbatim in their evidence source.
+        advisory = [
+            f"{issue.category}: {issue.detail} (evidence: \"{issue.evidence_quote}\")"
+            for issue in review.issues if _supported(issue, user_texts, steps)
+        ]
+        if len(advisory) < len(review.issues):
+            logger.info("Dropped %d review issues without verbatim evidence",
+                        len(review.issues) - len(advisory))
+        if state["decomposition_attempts"] < 2:
+            return {"comparison_issues": blocking + advisory}
+        if blocking:
+            return {"comparison_issues": blocking, "phase": "respond", "specialist_instruction": (
                 "Request planning failed verification. No specialist actions were performed. "
                 "Explain the failure briefly; do not invent missing user requirements."
-            ))
-        return update
+            )}
+        if advisory:
+            logger.warning("Proceeding with plan despite advisory review issues: %s", advisory)
+        return {"comparison_issues": []}
 
     def blocked_plan(state, routes, index, question):
         """Snapshot a plan waiting for the user; completed step results are kept as receipts."""

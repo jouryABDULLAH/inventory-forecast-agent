@@ -378,7 +378,9 @@ async function request(body) {
   const response = await fetch('/api/chat', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
   if (!response.ok) {
     const data = await response.json();
-    throw new Error(typeof data.detail === 'string' ? data.detail : 'Please check your message and try again.');
+    const error = new Error(typeof data.detail === 'string' ? data.detail : 'Please check your message and try again.');
+    error.status = response.status;
+    throw error;
   }
   if (!body.stream) return response.json();
   const reader = response.body.getReader(), decoder = new TextDecoder();
@@ -437,6 +439,7 @@ function handle(data) {
   }
   const item = message('assistant', data.interrupt.message, null, data.messageElement);
   const details = document.createElement('div'), actions = document.createElement('div');
+  const emailFields = {};
   if (data.interrupt.kind === 'proposal') {
     details.dir = 'rtl';
     const headings = {product: 'الصنف', sku: 'رمز الصنف', from_branch: 'من فرع', to_branch: 'إلى فرع', branch: 'الفرع', quantity: 'الكمية'};
@@ -453,6 +456,18 @@ function handle(data) {
       container.querySelectorAll('th, td').forEach(cell => cell.style.textAlign = 'right');
       if (!rows.length) container.querySelector('p').textContent = 'لا توجد بنود.';
     }
+  } else if (data.interrupt.kind === 'email') {
+    details.dir = 'rtl';
+    for (const [key, title] of [['recipient_email', 'المستلم'], ['subject', 'عنوان البريد'], ['content', 'محتوى البريد (Markdown)']]) {
+      const label = document.createElement('label');
+      const field = document.createElement(key === 'content' ? 'textarea' : 'input');
+      label.textContent = title; label.style.display = 'block';
+      field.value = data.interrupt.email[key]; field.required = true; field.dir = 'auto';
+      field.style.cssText = 'display:block;width:100%;box-sizing:border-box;margin:8px 0 16px;padding:10px';
+      if (key === 'recipient_email') field.type = 'email';
+      if (key === 'content') field.rows = 16;
+      label.append(field); details.append(label); emailFields[key] = field;
+    }
   } else {
     const pre = document.createElement('pre');
     pre.textContent = JSON.stringify(data.interrupt.transfers ?? data.interrupt.orders, null, 2); details.append(pre);
@@ -467,9 +482,19 @@ function handle(data) {
     button.type = 'button'; button.className = 'outline';
     button.textContent = labels[decision];
     button.onclick = async () => {
+      if (decision === 'approved' && Object.values(emailFields).some(field => !field.reportValidity())) return;
+      const edited = data.interrupt.kind === 'email' && decision === 'approved'
+        ? {email: Object.fromEntries(Object.entries(emailFields).map(([key, field]) => [key, field.value]))} : {};
       actions.querySelectorAll('button').forEach(el => el.disabled = true); pending(true); $('status').textContent = 'جارٍ تطبيق قرارك…';
-      try {const next = await request({decision, session_id: session, interrupt_id: data.interrupt_id}); actions.remove(); message('user', labels[decision]); handle(next);}
-      catch (error) {$('status').textContent = error.message; button.disabled = false; button.textContent = 'إعادة المحاولة: ' + labels[decision];}
+      Object.values(emailFields).forEach(field => field.readOnly = true);
+      try {const next = await request({decision, ...edited, session_id: session, interrupt_id: data.interrupt_id}); actions.remove(); handle(next);}
+      catch (error) {
+        $('status').textContent = error.message; button.disabled = false; button.textContent = 'إعادة المحاولة: ' + labels[decision];
+        if (error.status === 422) {
+          Object.values(emailFields).forEach(field => field.readOnly = false);
+          actions.querySelectorAll('button').forEach(el => el.disabled = false);
+        }
+      }
       finally {unlock();}
     };
     actions.append(button);

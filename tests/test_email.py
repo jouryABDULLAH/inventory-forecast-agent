@@ -14,6 +14,9 @@ from src.tools.email import send_email
 
 @pytest.fixture
 def client(monkeypatch):
+    # These service/MIME tests approve the draft; real pause/resume is tested separately.
+    monkeypatch.setattr("src.tools.email.interrupt", lambda payload: {
+        "decision": "approved", "email": payload["email"]})
     client = MagicMock()
     client.users.return_value.messages.return_value.send.return_value.execute.return_value = {
         "id": "message-123"
@@ -49,6 +52,7 @@ def test_mime_unicode_and_send_once(client):
         "status": "sent",
         "recipient_email": "user@example.com",
         "message_id": "message-123",
+        "subject": "ملخص المبيعات",
     }
 
 

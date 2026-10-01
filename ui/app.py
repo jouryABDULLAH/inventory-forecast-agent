@@ -20,6 +20,7 @@ from starlette.concurrency import run_in_threadpool
 
 from src.service import db
 from src.service.data import load_inventory
+from src.schemas.email import EmailDraft
 
 logger = logging.getLogger("uvicorn.error")
 SESSIONS = OrderedDict()
@@ -88,9 +89,12 @@ class ChatRequest(BaseModel):
     reset: bool = False
     decision: Literal["approved", "transfers_only", "rejected"] | None = None
     interrupt_id: str | None = None
+    email: EmailDraft | None = None
 
     @model_validator(mode="after")
     def require_prompt(self):
+        if self.email is not None and self.decision != "approved":
+            raise ValueError("Edited email fields require approval.")
         if (
             sum((self.reset, self.decision is not None, bool(self.prompt and self.prompt.strip())))
             != 1
@@ -188,10 +192,19 @@ def chat(request: ChatRequest):
         if request.decision:
             if request.interrupt_id != session.get("interrupt_id"):
                 raise HTTPException(409, "This approval is no longer pending.")
-            if session.get("retry_decision") not in (None, request.decision):
+            resume_value = request.decision
+            if session.get("interrupt_kind") == "email":
+                if request.decision == "transfers_only" or (request.decision == "approved" and request.email is None):
+                    raise HTTPException(422, "Email approval requires the complete edited draft.")
+                resume_value = {"decision": request.decision}
+                if request.email is not None:
+                    resume_value["email"] = request.email.model_dump()
+            elif request.email is not None:
+                raise HTTPException(422, "This approval is not for an email.")
+            if session.get("retry_decision") not in (None, resume_value):
                 raise HTTPException(409, "Retry the original decision or start a new chat.")
         elif session.get("interrupt_id"):
-            raise HTTPException(409, "Approve or reject the pending proposal first.")
+            raise HTTPException(409, "Approve or reject the pending action first.")
         session["busy"] = True
         SESSIONS.move_to_end(session_id)
     def events():
@@ -205,9 +218,9 @@ def chat(request: ChatRequest):
                 from langgraph.types import Command
 
                 payload = (
-                    None if session.get("retry_decision") else Command(resume=request.decision)
+                    None if session.get("retry_decision") else Command(resume=resume_value)
                 )
-                session["retry_decision"] = request.decision
+                session["retry_decision"] = resume_value
             config = {"configurable": {"thread_id": session_id}}
             if request.stream:
                 result = {}
@@ -225,7 +238,8 @@ def chat(request: ChatRequest):
             logger.info("Agent setup=%.3fs run=%.3fs", ready - started, perf_counter() - ready)
             if result.get("__interrupt__"):
                 interruption = result["__interrupt__"][0]
-                session.update(interrupt_id=interruption.id, retry_decision=None)
+                session.update(interrupt_id=interruption.id, retry_decision=None,
+                               interrupt_kind=interruption.value.get("kind"))
                 data = {"session_id": session_id, "interrupt": interruption.value,
                         "interrupt_id": interruption.id}
             else:

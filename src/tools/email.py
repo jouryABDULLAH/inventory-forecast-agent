@@ -3,7 +3,10 @@
 import json
 
 from langchain_core.tools import ToolException, tool
+from langgraph.types import interrupt
+from pydantic import ValidationError
 
+from src.schemas.email import EmailDraft
 from src.service import gmail
 from src.tools._progress import report_progress
 
@@ -19,10 +22,21 @@ def send_email(recipient_email: str, subject: str, content: str) -> str:
     uncertain, do not resend automatically; ask the user to check Sent mail first.
     Returns the send status, recipient, and message ID as a JSON-encoded object.
     """
-    # sends any result when requested
+    # The interrupt must propagate to LangGraph; only sending errors are caught below.
+    response = interrupt({
+        "kind": "email",
+        "message": "راجع البريد وعدّل المستلم أو العنوان أو المحتوى قبل الموافقة على الإرسال.",
+        "email": {"recipient_email": recipient_email, "subject": subject, "content": content},
+    })
+    if isinstance(response, dict) and response.get("decision") == "rejected":
+        return json.dumps({"status": "rejected", "message": "Email rejected by user; nothing sent."})
+    if not isinstance(response, dict) or response.get("decision") != "approved":
+        raise ToolException("Email was not approved; nothing sent.")
     try:
+        draft = EmailDraft.model_validate(response.get("email"))
         report_progress("جارٍ تجهيز البريد وإرساله…")
-        result = gmail.send_email(recipient_email, subject, content)
+        result = gmail.send_email(**draft.model_dump())
+        result["subject"] = draft.subject
         return json.dumps(result, ensure_ascii=False)
-    except gmail.EmailSendError as exc:
+    except (gmail.EmailSendError, ValidationError) as exc:
         raise ToolException(str(exc)) from exc

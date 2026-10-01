@@ -40,6 +40,7 @@ class Translator:
             ("system", instruction),
             ("user", json.dumps(payload, ensure_ascii=False)),
         ], config)
+        
         # Some compatible providers include reasoning in content.
         text = re.sub(r"<think>.*?</think>", "", raw.text, flags=re.S).strip()
         try:

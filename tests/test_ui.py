@@ -12,6 +12,42 @@ from fastapi.testclient import TestClient
 from ui import app as ui
 
 
+def test_editable_email_approval_api(client, monkeypatch):
+    from langchain_core.messages import AIMessage
+    from langgraph.checkpoint.memory import InMemorySaver
+    from langgraph.graph import END, START, MessagesState, StateGraph
+    from src.tools.email import send_email
+
+    deliveries = []
+
+    def send(**fields):
+        deliveries.append(fields)
+        return {"status": "sent", "recipient_email": fields["recipient_email"], "message_id": "m1"}
+
+    monkeypatch.setattr("src.tools.email.gmail.send_email", send)
+
+    def email_node(state):
+        output = send_email.invoke({"recipient_email": "old@example.com", "subject": "Old", "content": "Old"})
+        return {"messages": [AIMessage(content=output)]}
+
+    builder = StateGraph(MessagesState)
+    builder.add_node("email", email_node)
+    builder.add_edge(START, "email")
+    builder.add_edge("email", END)
+    monkeypatch.setattr(ui, "get_agent", lambda: builder.compile(checkpointer=saver))
+    saver = InMemorySaver()
+    review = client.post("/api/chat", json={"prompt": "Email results"}).json()
+    assert review["interrupt"]["kind"] == "email"
+    assert deliveries == []
+    args = {"session_id": review["session_id"], "interrupt_id": review["interrupt_id"], "decision": "approved"}
+    assert client.post("/api/chat", json=args).status_code == 422
+    args["email"] = {"recipient_email": "new@example.com", "subject": "New", "content": "New body"}
+    response = client.post("/api/chat", json=args)
+    assert response.status_code == 200
+    assert deliveries == [args["email"]]
+    assert client.post("/api/chat", json=args).status_code == 409
+
+
 @pytest.mark.parametrize("tag", ["<br>", "<br/>", "<br />", "<BR>"])
 def test_break_tags_render_inside_markdown_tables(tag):
     html = ui.MARKDOWN.render(f"| Details |\n|---|\n| First{tag}Second |")
