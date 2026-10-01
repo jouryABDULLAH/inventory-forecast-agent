@@ -25,9 +25,20 @@ class ChatDecision(BaseModel):
         "explicit email intent, recipient, and proposal ID when known. "
         "Use null for a direct reply."
     ))
+    resume_plan_id: str | None = Field(description=(
+        "The blocked plan's ID when the latest message answers its pending question; "
+        "otherwise null."
+    ))
+    replace_blocked_plan: bool = Field(description=(
+        "True only when the user clearly cancels the blocked plan or starts a replacement task."
+    ))
 
     @model_validator(mode="after")
     def validate_decision(self):
+        if self.resume_plan_id and self.replace_blocked_plan:
+            raise ValueError("A decision cannot both resume and replace the blocked plan.")
+        if self.resume_plan_id and not self.needs_work:
+            raise ValueError("Resuming a blocked plan requires a delegated task.")
         if self.needs_work:
             if self.task is None or not self.task["request"].strip():
                 raise ValueError("A delegated decision requires a non-empty task request.")

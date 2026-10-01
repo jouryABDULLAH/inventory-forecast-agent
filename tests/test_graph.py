@@ -1,5 +1,6 @@
-"""Real four-node routing, isolated outputs, errors, and thread state without providers."""
+"""Reviewed instruction routing, isolated outputs, and thread state without providers."""
 
+from workflow_helpers import planning
 import json
 
 import pytest
@@ -59,21 +60,21 @@ def test_direct_reply_exits_without_orchestration():
     assert result.get("analysis_result") is None
 
 
-def test_graph_has_exactly_four_outer_nodes():
+def test_graph_has_reviewed_planning_nodes():
     g = graph([reply()])
     assert set(g.get_graph().nodes) == {
         "__start__",
         "__end__",
         "chatting",
-        "orchestrator",
+        "decompose", "compare", "route",
         "analysis",
         "email",
     }
     edges = {(e.source, e.target) for e in g.get_graph().edges}
-    assert ("analysis", "orchestrator") in edges
-    assert ("email", "orchestrator") in edges
+    assert ("analysis", "route") in edges
+    assert ("email", "route") in edges
     assert ("chatting", "__end__") in edges
-    assert ("orchestrator", "email") in edges
+    assert ("route", "email") in edges
 
 
 def test_analysis_then_email_passes_results(monkeypatch):
@@ -103,21 +104,23 @@ def test_analysis_then_email_passes_results(monkeypatch):
 
     responses = [
         intake(True, "user@example.com"),
-        route("analysis"),
+        *planning('analysis', 'email'),
         call("query_sales"),
         AIMessage(content="Done"),
         report(),
-        route("email"),
+        
         call("send_email", recipient_email="user@example.com"),
-        route("email"),
+        
         answer("Analysis emailed."),
     ]
     result = graph(responses, [query_sales, send_email]).invoke(
         {"messages": [("user", "Analyze and email")]}
     )
     assert sends == ["user@example.com"]
-    assert seen[0]["analysis_result"]["summary"] == "Done"
-    assert "tool_results" not in seen[0]["analysis_result"]
+    # Requirement change: email receives only the results its step depends on.
+    assert seen[0]["source_results"]["s1"]["summary"] == "Done"
+    assert "tool_results" not in seen[0]["source_results"]["s1"]
+    assert "analysis_result" not in seen[0] and "result_history" not in seen[0]
     assert result["email_result"]["tool_results"][0]["output"]["message_id"] == "m1"
     assert result["email_result"]["status"] == "completed"
     assert result["email_result"]["question"] is None
@@ -126,27 +129,27 @@ def test_analysis_then_email_passes_results(monkeypatch):
 @pytest.mark.parametrize("requested,recipient", [(True, None), (True, "user@example.com")])
 def test_email_requires_intent_recipient_and_established_results(requested, recipient):
     result = graph(
-        [intake(requested, recipient), route("email"), answer("Need clarification")]
+        [intake(requested, recipient), *planning('email'), answer("Need clarification")]
     ).invoke({"messages": [("user", "Help")]})
     assert result["messages"][-1].content == "Need clarification"
     assert result.get("email_result") is None
 
 
-def test_unrequested_email_routes_to_analysis_not_chatting():
-    # Requirement change: chatting needs a current-task specialist result, so an
-    # unrequested email choice runs analysis instead of answering in chatting.
+def test_unrequested_email_is_blocked():
+    # A bad email assignment cannot bypass the existing authorization guard.
     result = graph(
-        [intake(), route("email"), AIMessage(content="Sold 37 units."), report()]
+        [intake(), *planning('email'), answer("Email was not authorized.")]
     ).invoke({"messages": [("user", "Help")]})
-    assert result["messages"][-1].content == "Sold 37 units."
-    assert result["analysis_result"]["status"] == "completed"
+    assert result["messages"][-1].content == "Email was not authorized."
+    assert result["analysis_result"] is None
     assert result.get("email_result") is None
 
 
-def test_analysis_works_from_task_request_without_orchestrator_instruction(monkeypatch):
+def test_analysis_receives_checked_instruction_as_task_scope(monkeypatch):
     import src.graph as module
 
     contexts = []
+    specialist_messages = []
     factory = module.analysis_agent
 
     def capture(model, **kwargs):
@@ -154,24 +157,29 @@ def test_analysis_works_from_task_request_without_orchestrator_instruction(monke
 
         class Capture:
             def invoke(self, payload, config):
+                specialist_messages.append(payload["messages"])
                 contexts.append(json.loads(payload["messages"][-1].content))
                 return agent.invoke(payload, config)
 
         return Capture()
 
     monkeypatch.setattr(module, "analysis_agent", capture)
-    graph([intake(), route("analysis"), AIMessage(content="Done"), report()]).invoke(
+    graph([intake(), *planning('analysis'), AIMessage(content="Done"), report()]).invoke(
         {"messages": [("user", "Forecast milk")]}
     )
-    assert contexts[0]["specialist_instruction"] is None
-    assert contexts[0]["task"]["request"] == "Perform the requested work"
+    assert contexts[0]["specialist_instruction"] == "Perform analysis work"
+    assert contexts[0]["task"]["request"] == "Perform analysis work"
+    assert len(specialist_messages[0]) == 2
+    assert specialist_messages[0][0].content == "Perform analysis work"
+    assert all("Forecast milk" not in message.content for message in specialist_messages[0])
+    assert all("tool_results" not in result for result in contexts[0]["result_history"])
 
 
 def test_needs_input_returns_to_chatting_without_extra_orchestrator_call():
     result = graph(
         [
             intake(),
-            route("analysis"),
+            *planning('analysis'),
             AIMessage(content="How many days?"),
             report(status="needs_input", question="How many days?"),
             answer("How many days?"),
@@ -182,10 +190,10 @@ def test_needs_input_returns_to_chatting_without_extra_orchestrator_call():
 
 
 def test_repeated_specialist_dispatch_does_not_repeat_tools():
-    # Completed analysis returns to the orchestrator only when email is also requested.
+    # The dispatcher advances in code rather than asking a model to select again.
     result = graph(
-        [intake(True, "user@example.com"), route("analysis"), call("query_sales"),
-         AIMessage(content="Done"), report(), route("analysis"), answer("Done")],
+        [intake(True, "user@example.com"), *planning('analysis'), call("query_sales"),
+         AIMessage(content="Done"), report(),  answer("Done")],
         [query_sales],
     ).invoke({"messages": [("user", "Sales")]})
     assert len(result["result_history"]) == 1
@@ -197,11 +205,11 @@ def test_email_summary_cannot_claim_send_without_successful_tool(text):
     result = graph(
         [
             intake(True, "user@example.com"),
-            route("analysis"),
+            *planning('analysis', 'email'),
             call("query_sales"),
             AIMessage(content="Done"),
             report(),
-            route("email"),
+            
             AIMessage(content=text),
             answer("Sending was not confirmed"),
         ],
@@ -222,8 +230,8 @@ def test_email_errors_are_not_classified_as_missing_input(unexpected):
         raise ToolException("Delivery service unavailable")
 
     g = graph([
-        intake(True, "user@example.com"), route("analysis"), call("query_sales"),
-        AIMessage(content="Done"), report(), route("email"), call("send_email"),
+        intake(True, "user@example.com"), *planning('analysis', 'email'), call("query_sales"),
+        AIMessage(content="Done"), report(),  call("send_email"),
         answer("Sending was not confirmed"),
     ], [query_sales, send_email])
     inputs = {"messages": [("user", "Analyze and email")]}
@@ -247,7 +255,7 @@ def test_declared_tool_error_collected():
     result = graph(
         [
             intake(),
-            route("analysis"),
+            *planning('analysis'),
             call("unavailable"),
             AIMessage(content="No data"),
             report("No data", "failed"),
@@ -266,7 +274,7 @@ def test_unexpected_tool_error_propagates():
         raise RuntimeError("Unexpected failure")
 
     with pytest.raises(RuntimeError, match="Unexpected failure"):
-        graph([intake(), route("analysis"), call("broken")], [broken]).invoke(
+        graph([intake(), *planning('analysis'), call("broken")], [broken]).invoke(
             {"messages": [("user", "Run")]}
         )
 
@@ -309,7 +317,7 @@ def test_endless_specialist_tool_loop_is_bounded():
     # More tool requests than allowed before any structured report.
     with pytest.raises(GraphRecursionError):
         graph(
-            [intake(), route("analysis"), *[call("query_sales") for _ in range(20)]],
+            [intake(), *planning('analysis'), *[call("query_sales") for _ in range(20)]],
             [query_sales],
             limit=8,
         ).invoke({"messages": [("user", "Sales")]})
@@ -335,7 +343,7 @@ def test_thread_isolation_and_followup_uses_prior_results():
 def test_direct_followup_with_values_absent_from_prior_results_is_delegated():
     g = graph(
         [*analysis_flow(call("query_sales"), text="Done"), reply("It was 37 units."),
-         route("analysis"), AIMessage(content="Sold 37 units."), report()],
+         *planning('analysis'), AIMessage(content="Sold 37 units."), report()],
         [query_sales],
         checkpointer=InMemorySaver(),
     )
@@ -386,8 +394,8 @@ def test_report_failure_resumes_without_repeating_business_tools(monkeypatch):
         calls.append(1)
         return '{"saved": true}'
 
-    g = graph([intake(), route("analysis"), call("save"), AIMessage(content="Saved"),
-               route("email"), answer("Saved")], [save], checkpointer=InMemorySaver())
+    g = graph([intake(), *planning('analysis'), call("save"), AIMessage(content="Saved"),
+                answer("Saved")], [save], checkpointer=InMemorySaver())
     config = {"configurable": {"thread_id": "formatter-failure"}}
     with pytest.raises(RuntimeError, match="Formatter unavailable"):
         g.invoke({"messages": [("user", "Save")]}, config)
@@ -398,9 +406,9 @@ def test_report_failure_resumes_without_repeating_business_tools(monkeypatch):
     assert len(attempts[0]) == 3
     assert attempts[0][0][0] == "system"
     assert attempts[0][1] == ("user", json.dumps({
-        "task_request": "Perform the requested work",
-        # Requirement change: the orchestrator no longer writes an instruction.
-        "specialist_instruction": None,
+        "task_request": "Perform analysis work",
+        # The reporter evaluates the checked specialist scope.
+        "specialist_instruction": "Perform analysis work",
         "tool_evidence": [{"tool": "save", "status": "success"}],
     }))
     assert attempts[0][2] == ("user", "Saved")
@@ -433,13 +441,13 @@ def test_analysis_plus_email_appends_analysis_then_confirmation():
     result = graph(
         [
             intake(True, "user@example.com"),
-            route("analysis"),
+            *planning('analysis', 'email'),
             call("query_sales"),
             AIMessage(content=ANALYSIS_MD),
             report(ANALYSIS_MD),
-            route("email"),
+            
             call("send_email", recipient_email="user@example.com"),
-            route("email"),
+            
             answer("Sent to `user@example.com`."),
         ],
         [query_sales, send_email],
@@ -453,7 +461,7 @@ def test_clarification_appends_only_chattings_response():
     result = graph(
         [
             intake(),
-            route("analysis"),
+            *planning('analysis'),
             AIMessage(content="How many days?"),
             report("Horizon missing", status="needs_input", question="How many days?"),
             answer("How many days should the forecast cover?"),
@@ -485,7 +493,7 @@ def test_clarification_passes_full_analysis_text_to_chatting(monkeypatch):
     text = "I need the milk SKU and the Jeddah branch ID.\n\nCan you provide these identifiers?"
     graph([
         intake(),
-        route("analysis"),
+        *planning('analysis'),
         AIMessage(content=text),
         report(status="needs_input", question="Can you provide these identifiers?"),
         answer(text),
@@ -497,7 +505,7 @@ def test_clarification_passes_full_analysis_text_to_chatting(monkeypatch):
 def test_failed_analysis_is_explained_by_chatting_with_a_non_empty_reply():
     responses = [
         intake(),
-        route("analysis"),
+        *planning('analysis'),
         AIMessage(content="Failed"),
         report("Failed", status="failed"),
     ]
@@ -549,7 +557,7 @@ def test_followup_receives_full_history_including_analysis(monkeypatch):
 def test_report_summary_is_exact_business_text():
     text = ANALYSIS_MD + "\n\n  109.2 → 110\n"
     result = graph([
-        intake(), route("analysis"), AIMessage(content=text), report(),
+        intake(), *planning('analysis'), AIMessage(content=text), report(),
     ]).invoke({"messages": [("user", "Analyze")]})
     assert result["analysis_result"]["summary"] == text
 

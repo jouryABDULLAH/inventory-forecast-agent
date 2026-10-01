@@ -18,11 +18,25 @@ def test_invalid_chat_decisions(values):
         ChatDecision(**values)
 
 
+PLAN = dict(resume_plan_id=None, replace_blocked_plan=False)
+
+
 def test_valid_chat_decisions():
-    assert ChatDecision(needs_work=True,task=TASK,reply=None).task==TASK
-    assert ChatDecision(needs_work=False,reply='Hello',task=None).reply=='Hello'
+    # Requirement change: the blocked-plan fields are required in every decision.
+    assert ChatDecision(needs_work=True,task=TASK,reply=None,**PLAN).task==TASK
+    assert ChatDecision(needs_work=False,reply='Hello',task=None,**PLAN).reply=='Hello'
     # The graph decides when an empty final reply is allowed.
-    assert ChatDecision(needs_work=False,reply=' ',task=None).reply==' '
+    assert ChatDecision(needs_work=False,reply=' ',task=None,**PLAN).reply==' '
+    assert ChatDecision(needs_work=True,task=TASK,reply=None,resume_plan_id='plan-1',
+                        replace_blocked_plan=False).resume_plan_id=='plan-1'
+
+
+@pytest.mark.parametrize('resume,replace,needs_work', [('plan-1',True,True),('plan-1',False,False)])
+def test_conflicting_blocked_plan_decisions_are_rejected(resume, replace, needs_work):
+    with pytest.raises(ValidationError):
+        ChatDecision(needs_work=needs_work, task=TASK if needs_work else None,
+                     reply=None if needs_work else 'Hi', resume_plan_id=resume,
+                     replace_blocked_plan=replace)
 
 
 def test_chat_schema_requires_all_fields_and_forbids_extra_task_fields():

@@ -1,4 +1,4 @@
-from workflow_helpers import analysis_flow
+from workflow_helpers import planning, analysis_flow
 """API behavior without provider calls or trace export."""
 
 import json
@@ -400,9 +400,9 @@ def test_turn_messages_are_one_bubble_shown_once(client, monkeypatch, stream):
     summary = "## مقترح تزويد\n\n| الصنف | الكمية |\n|---|---|\n| X | 110 |"
     graph = build_graph(
         model=ScriptedModel(responses=[
-            intake(True, "user@example.com"), route("analysis"), AIMessage(content=summary),
-            report(), route("email"), call("send_email", recipient_email="user@example.com"),
-            route("email"), answer("Sent."), reply("Hello"),
+            intake(True, "user@example.com"), *planning('analysis', 'email'), AIMessage(content=summary),
+            report(),  call("send_email", recipient_email="user@example.com"),
+             answer("Sent."), reply("Hello"),
         ]),
         tools=[send_email],
         settings=Settings(_env_file=None),
@@ -438,7 +438,7 @@ def test_clarification_is_shown_once_as_chattings_reply(client, monkeypatch):
 
     graph = build_graph(
         model=ScriptedModel(responses=[
-            intake(), route("analysis"), AIMessage(content="How many days?"),
+            intake(), *planning('analysis'), AIMessage(content="How many days?"),
             report(status="needs_input", question="How many days?"),
             answer("How many days should it cover?"),
         ]),

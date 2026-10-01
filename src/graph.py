@@ -1,8 +1,9 @@
-"""Four-node conversation workflow with isolated specialist tool loops."""
+"""Reviewed instruction decomposition with sequential specialist execution."""
 
 import json
 import logging
 from collections.abc import Sequence
+from uuid import uuid4
 
 from groq import BadRequestError
 from langchain.agents.structured_output import StructuredOutputValidationError
@@ -17,12 +18,13 @@ from langgraph.graph.state import CompiledStateGraph
 from src.agents.analysis import analysis_agent
 from src.agents.chatting import chat_agent
 from src.agents.email import email_agent
-from src.agents.orchestrator import orchestrator_agent
+from langchain.agents import create_agent
+from src.schemas.planning import Instructions, InstructionReview, InstructionRoutes
+from src.prompts.planning import DECOMPOSE_PROMPT, COMPARE_PROMPT, ROUTE_PROMPT
 from src.config import Settings
 from src.model import create_model, create_translator_model
 from src.agents.translation import Translator, _protected
 from src.schemas.chatting import ChatDecision, ChatReply
-from src.schemas.orchestrator import OrchestratorDecision
 from src.schemas.specialist import SpecialistReport, SpecialistResult, ToolResult
 from src.state import WorkflowState
 
@@ -67,12 +69,92 @@ def _context(state: WorkflowState, phase: str, agent: str) -> HumanMessage:
         context["analysis_result"] = _compact(context["analysis_result"])
         context["email_result"] = _compact(context["email_result"])
         context["result_history"] = [_compact(r) for r in context["result_history"] or []]
+    blocked = state.get("blocked_plan")
+    context["blocked_plan"] = (
+        {key: blocked[key] for key in ("plan_id", "step_id", "question")} if blocked else None
+    )
     context["phase"] = phase
     return HumanMessage(
         content=json.dumps(
             context, ensure_ascii=False, default=lambda value: value.model_dump(mode="json")
         )
     )
+
+
+def _source_result(state: WorkflowState, reference: str) -> dict | None:
+    """Resolve a step ID (s1) from this plan or a result ID (R1) from result_history."""
+    if reference.startswith("s"):
+        return (state.get("step_results") or {}).get(reference)
+    history = state.get("result_history") or []
+    index = int(reference[1:]) - 1
+    return history[index] if 0 <= index < len(history) else None
+
+
+def _unresolved_sources(state: WorkflowState, step: dict) -> list[str]:
+    return [ref for ref in step["depends_on"] if _source_result(state, ref) is None]
+
+
+def _email_outcome(step_id: str, record: dict, raw: dict) -> dict:
+    """Verified delivery facts for one email step; the subject comes from the actual call."""
+    subject = next((call["args"].get("subject") for message in reversed(raw["messages"])
+                    if isinstance(message, AIMessage) for call in message.tool_calls
+                    if call["name"] == "send_email"), None)
+    email = _compact(record)["verified"].get("email") or {"status": "not_sent"}
+    return {"step_id": step_id, "subject": subject, **email}
+
+
+def _specialist_messages(state: WorkflowState, name: str) -> list[HumanMessage]:
+    """Give a specialist its checked scope and compact evidence, not raw chat history.
+
+    Email receives only the results its step depends on; analysis also keeps prior results.
+    """
+    instruction = state["specialist_instruction"]
+    step = state["instructions"][state["instruction_idx"]]
+    sources = {ref: _compact(_source_result(state, ref)) for ref in step["depends_on"]}
+    task = state["task"] or {}
+    scoped_task = {
+        "request": instruction,
+        "context": "",
+        "email_requested": bool(task.get("email_requested")) if name == "email" else False,
+        "recipient_email": task.get("recipient_email") if name == "email" else None,
+        "proposal_id": task.get("proposal_id"),
+    }
+    context = {
+        "task": scoped_task,
+        "specialist_instruction": instruction,
+        "source_results": sources,
+        "response_language": state.get("response_language"),
+        "email_language": state.get("email_language"),
+        "phase": "working",
+    }
+    if name == "analysis":
+        context.update(
+            analysis_result=_compact(state.get("analysis_result")),
+            email_result=_compact(state.get("email_result")),
+            result_history=[_compact(result) for result in state.get("result_history", [])],
+        )
+    return [
+        HumanMessage(content=instruction),
+        HumanMessage(content=json.dumps(context, ensure_ascii=False)),
+    ]
+
+
+def _planning_messages(state: WorkflowState) -> list:
+    """Expose both the latest clarification and intake's resolved task to planners."""
+    latest = state["latest_user_message"]
+    resolved = (state.get("task") or {}).get("request") or latest
+    earlier = [
+        {"id": f"R{number}", "agent": record.get("agent"), "status": record.get("status"),
+         "summary": (record.get("summary") or "")[:300]}
+        for number, record in enumerate(state.get("result_history") or [], start=1)
+    ]
+    return [*state["messages"], HumanMessage(content=json.dumps({
+        "latest_user_message": latest,
+        "resolved_request": resolved,
+        "earlier_results": earlier,
+        "instructions": state["instructions"],
+        "comparison_feedback": state["comparison_issues"],
+    }, ensure_ascii=False))]
 
 
 def _specialist_result(result: dict, name: str) -> SpecialistResult:
@@ -132,7 +214,7 @@ def build_graph(
     checkpointer: BaseCheckpointSaver | None = None,
     translator: Translator | None = None,
 ) -> CompiledStateGraph:
-    """Build chatting -> orchestration -> specialists -> chatting, with conditional edges.
+    """Build intake -> decompose -> compare -> route -> specialists.
 
     Optional tools replace specialist tools for tests; send_email belongs only to email.
     Child invocations inherit the parent's checkpoints, interrupts, and stream config.
@@ -144,7 +226,18 @@ def build_graph(
     # agents:
     chatting = chat_agent(model)
     responder = chat_agent(model, ChatReply)  # The final response cannot delegate.
-    orchestrator = orchestrator_agent(model)
+    decompose_agent = create_agent(model, tools=[], system_prompt=DECOMPOSE_PROMPT,
+                                   response_format=Instructions, name="decompose").with_retry(
+        retry_if_exception_type=(StructuredOutputValidationError,), stop_after_attempt=2
+    )
+    compare_agent = create_agent(model, tools=[], system_prompt=COMPARE_PROMPT,
+                                 response_format=InstructionReview, name="compare").with_retry(
+        retry_if_exception_type=(StructuredOutputValidationError,), stop_after_attempt=2
+    )
+    route_agent = create_agent(model, tools=[], system_prompt=ROUTE_PROMPT,
+                               response_format=InstructionRoutes, name="route").with_retry(
+        retry_if_exception_type=(StructuredOutputValidationError,), stop_after_attempt=2
+    )
     analysis = analysis_agent(
         model, tools=None if tools is None else [t for t in tools if t.name != "send_email"]
     )
@@ -165,14 +258,21 @@ def build_graph(
         # if not responding:
         #     state = {**state, "analysis_generated_this_turn": False}
 
-        if responding and state.get("email_result"):
+        # One entry per email step in this plan, from verified send results, in plan order.
+        email_outcomes = [
+            record["email_outcome"]
+            for step in state.get("instructions") or []
+            if (record := (state.get("step_results") or {}).get(step["id"]))
+            and "email_outcome" in record
+        ]
+        if responding and email_outcomes:
             # After email, chatting only confirms delivery; without the analysis it can't repeat it.
             # The latest user message is kept so the reply follows the user's language.
             latest_user = next(m for m in reversed(state["messages"]) if m.type == "human")
             delivery = {
                 "task": state.get("task"),
                 "specialist_instruction": state.get("specialist_instruction"),
-                "email_result": _compact(state["email_result"]),
+                "email_outcomes": email_outcomes,
                 "phase": phase,
                 **languages,
             }
@@ -185,7 +285,8 @@ def build_graph(
                 output = agent.invoke({"messages": messages}, config)["structured_response"]
                 decision = (
                     ChatDecision(
-                        needs_work=False, reply=ChatReply.model_validate(output).reply, task=None
+                        needs_work=False, reply=ChatReply.model_validate(output).reply, task=None,
+                        resume_plan_id=None, replace_blocked_plan=False,
                     )
                     if responding else ChatDecision.model_validate(output)
                 )
@@ -225,16 +326,57 @@ def build_graph(
                 decision = ChatDecision(needs_work=True, reply=None, task={
                     "request": latest_user.text, "context": "", "email_requested": False,
                     "recipient_email": None, "proposal_id": None,
-                })
+                }, resume_plan_id=None, replace_blocked_plan=False)
 
+        blocked = None if responding else state.get("blocked_plan")
+        if not responding and decision.resume_plan_id and not (
+            blocked and decision.resume_plan_id == blocked["plan_id"]
+        ):
+            # Chatting only names a plan; Python decides whether that plan is really blocked.
+            logger.warning("Ignoring resume_plan_id %r: no matching blocked plan",
+                           decision.resume_plan_id)
+            decision = decision.model_copy(update={"resume_plan_id": None})
+
+        if decision.needs_work and decision.resume_plan_id:
+            # Attach the reply to the blocked step; completed steps are neither re-planned nor rerun.
+            index = blocked["step_index"]
+            instructions = [dict(step) for step in blocked["instructions"]]
+            instructions[index]["instruction"] += f"\nUser's answer: {latest_user.text}"
+            task = dict(blocked["task"])
+            new_task = decision.task or {}
+            if new_task.get("recipient_email"):
+                task.update(email_requested=True, recipient_email=new_task["recipient_email"])
+            return {
+                **languages,
+                "phase": "resume",
+                "task": task,
+                "plan_id": blocked["plan_id"],
+                "instructions": instructions,
+                "instruction_routes": blocked["instruction_routes"],
+                "step_results": blocked["step_results"],
+                "instruction_idx": index,
+                "blocked_plan": None,
+                "latest_user_message": latest_user.text,
+                "comparison_issues": [],
+                "specialist_instruction": None,
+                "analysis_result": None,
+                "email_result": None,
+            }
         if decision.needs_work:
+            # A side task keeps the blocked plan; only an explicit replacement abandons it.
+            # Completed actions of an abandoned plan stay in result_history.
             return {
                 **languages,
                 "phase": "working",
                 "task": decision.task, # type: ignore
+                "latest_user_message": latest_user.text,
+                "plan_id": f"plan-{uuid4().hex[:8]}",
+                "instructions": [], "comparison_issues": [], "step_results": {},
+                "decomposition_attempts": 0, "instruction_routes": [], "instruction_idx": 0,
                 "specialist_instruction": None,
                 "analysis_result": None,
                 "email_result": None,
+                **({"blocked_plan": None} if decision.replace_blocked_plan else {}),
                 # "analysis_generated_this_turn": False,
             }
         reply = decision.reply or ""
@@ -252,70 +394,101 @@ def build_graph(
             # **({} if responding else {"analysis_generated_this_turn": False}),
         }
 
-    def orchestrator_node(state: WorkflowState, config: RunnableConfig):
-        # Clarifications/failures go straight back to chatting, not another side effect.
-        for key in ("analysis_result", "email_result"):
-            if state.get(key):
-                result = SpecialistResult.model_validate(state[key])
-                if result.status != "completed":
-                    return {
-                        "phase": "respond",
-                        "next_step": "chatting",
-                        "specialist_instruction": result.summary,
-                    }
-        messages = [*state["messages"], _context(state, "working", "orchestrator")]
-        for attempt in range(2):
-            try:
-                output = orchestrator.invoke({"messages": messages}, config)["structured_response"]
-                break
-            except StructuredOutputValidationError:
-                if attempt == 1:
-                    raise
-                logger.warning("Orchestrator structured output failed validation; retrying once")
-                messages = [*messages, SystemMessage(content=(
-                    "Return only the required OrchestratorDecision JSON object with next_step."
-                ))]
-        decision = OrchestratorDecision.model_validate(output)
+    def decompose_node(state, config):
+        output = decompose_agent.invoke({"messages": _planning_messages(state)}, config)
+        instructions = Instructions.model_validate(output["structured_response"]).instructions
+        return {"instructions": [step.model_dump() for step in instructions],
+                "decomposition_attempts": state["decomposition_attempts"] + 1}
 
-        # The model only selects the next specialist, which works from task.request.
-        # Chatting is reached only through the code-written routes below.
-        next_step, instruction = decision.next_step, None
-        task = state["task"]
-        if next_step == "email" and not (task and task["email_requested"]):
-            # Email was not requested; the task's work belongs to analysis.
-            next_step, instruction = "analysis", None
-        # One invocation per specialist per user task. Each agent can call many tools.
-        if state.get(next_step + "_result") is not None:
-            next_step, instruction = (
-                "chatting",
-                "Explain the completed results; do not repeat actions.",
-            )
-        if next_step == "email":
-            if not task["recipient_email"]:
-                next_step, instruction = "chatting", "Ask the user for the recipient email address."
-            elif not (state.get("analysis_result") or state.get("result_history")):
-                next_step, instruction = (
-                    "chatting",
-                    "Ask which established results should be emailed.",
-                )
+    def compare_node(state, config):
+        output = compare_agent.invoke({"messages": _planning_messages(state)}, config)
+        issues = InstructionReview.model_validate(output["structured_response"]).issues
+        # Earlier-result references must exist; step references are checked by the schema.
+        issues = [
+            f"{step['id']} depends on {ref}, which is not an earlier result."
+            for step in state["instructions"] for ref in step["depends_on"]
+            if ref.startswith("R") and _source_result(state, ref) is None
+        ] + issues
+        update = {"comparison_issues": issues}
+        if issues and state["decomposition_attempts"] >= 2:
+            update.update(phase="respond", specialist_instruction=(
+                "Request planning failed verification. No specialist actions were performed. "
+                "Explain the failure briefly; do not invent missing user requirements."
+            ))
+        return update
+
+    def blocked_plan(state, routes, index, question):
+        """Snapshot a plan waiting for the user; completed step results are kept as receipts."""
         return {
-            "next_step": next_step,
-            "specialist_instruction": instruction,
-            "phase": "respond" if next_step == "chatting" else "working",
+            "plan_id": state.get("plan_id"), "step_id": state["instructions"][index]["id"],
+            "step_index": index, "question": question, "instructions": state["instructions"],
+            "instruction_routes": routes, "step_results": state.get("step_results") or {},
+            "task": state["task"],
         }
+
+    def route_node(state, config):
+        steps = state["instructions"]
+        routes = state["instruction_routes"]
+        if not routes:
+            output = route_agent.invoke({"messages": [HumanMessage(content=json.dumps({
+                "instructions": [step["instruction"] for step in steps],
+            }, ensure_ascii=False))]}, config)
+
+            routes = InstructionRoutes.model_validate(output["structured_response"]).next_steps
+
+            if (len(routes) != len(steps)):  # or len(set(routes)) != len(routes)  or routes == ["email", "analysis"]):
+                return {"phase": "respond", "next_step": "chatting",
+                        "specialist_instruction": "Instruction routing failed; no actions were performed."}
+        index = state["instruction_idx"]
+        if index:
+            previous = state["step_results"][steps[index - 1]["id"]]
+            if previous["status"] != "completed":
+                update = {"instruction_routes": routes, "next_step": "chatting",
+                          "phase": "respond", "specialist_instruction": previous["summary"]}
+                if previous["status"] == "needs_input":
+                    update["blocked_plan"] = blocked_plan(state, routes, index - 1,
+                                                          previous["summary"])
+                return update
+        if index == len(routes):
+            if any("email_outcome" in state["step_results"].get(step["id"], {}) for step in steps):
+                return {"next_step": "chatting", "phase": "respond",
+                        "specialist_instruction": "Confirm every email outcome in email_outcomes."}
+            return {"next_step": "end", "phase": "intake", "task": None,
+                    "specialist_instruction": None}
+        next_step = routes[index]
+        task = state["task"]
+        question = None
+        if next_step == "email":
+            if not task["email_requested"]:
+                question = "Email was not authorized; no email was sent."
+            elif not task["recipient_email"]:
+                question = "Ask for the recipient email address."
+            elif not steps[index]["depends_on"] or _unresolved_sources(state, steps[index]):
+                question = "Ask which established results should be emailed."
+        update = {"instruction_routes": routes,
+                  "next_step": "chatting" if question else next_step,
+                  "phase": "respond" if question else "working",
+                  "specialist_instruction": question or steps[index]["instruction"]}
+        if question and task["email_requested"]:
+            # The user can supply the recipient or the results; the email step then resumes.
+            update["blocked_plan"] = blocked_plan(state, routes, index, question)
+        return update
 
     def run_specialist(agent, name, state, config):
         # Fresh child input per task; nested checkpoint resumes continue paused tool execution.
         config = {**config, "configurable": {
             **config.get("configurable", {}), "email_language": state.get("email_language"),
         }}
-        raw = agent.invoke(
-            {"messages": [*state["messages"], _context(state, "working", name)]}, config
-        )
+        step_id = state["instructions"][state["instruction_idx"]]["id"]
+        raw = agent.invoke({"messages": _specialist_messages(state, name)}, config)
         result = _specialist_result(raw, name)
         record = result.model_dump(mode="json")
+        if name == "email":
+            record["email_outcome"] = _email_outcome(step_id, record, raw)
         return {
+            "instruction_idx": state["instruction_idx"] + 1,
             name + "_result": record,
+            "step_results": {**(state.get("step_results") or {}), step_id: record},
             "result_history": [*state.get("result_history", []), {"agent": name, **record}],
         }
 
@@ -331,34 +504,37 @@ def build_graph(
         update["messages"] = [AIMessage(content=translator.translate(
             result["summary"], state["response_language"], config
         ))]
-        if (state.get("task") or {}).get("email_requested"):
-            return update  # The orchestrator routes to email next.
-        return {**update, "phase": "intake", "task": None, "specialist_instruction": None}
+        return update
 
     def email_node(state: WorkflowState, config: RunnableConfig):
         return run_specialist(email, "email", state, config)
 
+    
     builder = StateGraph(WorkflowState)
     builder.add_node("chatting", chatting_node)
-    builder.add_node("orchestrator", orchestrator_node)
+    builder.add_node("decompose", decompose_node)
+    builder.add_node("compare", compare_node)
+    builder.add_node("route", route_node)
     builder.add_node("analysis", analysis_node)
     builder.add_node("email", email_node)
 
     builder.add_edge(START, "chatting")
     builder.add_conditional_edges(
-        "chatting", lambda state: state["phase"], {"working": "orchestrator", "intake": END} # set phase="intake" to prepare for the next turn -> routes to END
+        "chatting", lambda state: state["phase"],
+        {"working": "decompose", "resume": "route", "intake": END} # set phase="intake" to prepare for the next turn -> routes to END
+    )
+    builder.add_edge("decompose", "compare")
+    builder.add_conditional_edges(
+        "compare", lambda s: ("route" if not s["comparison_issues"] else
+                              "decompose" if s["decomposition_attempts"] < 2 else "chatting"),
+        {name: name for name in ("route", "decompose", "chatting")},
     )
     builder.add_conditional_edges(
-        "orchestrator",
-        lambda state: state["next_step"],
-        {name: name for name in ("analysis", "email", "chatting")},
+        "route", lambda s: s["next_step"],
+        {"analysis": "analysis", "email": "email", "chatting": "chatting", "end": END},
     )
-    builder.add_conditional_edges(
-        "analysis",
-        lambda state: state["phase"],
-        {"respond": "chatting", "working": "orchestrator", "intake": END},
-    )
-    builder.add_edge("email", "orchestrator")
+    builder.add_edge("analysis", "route")
+    builder.add_edge("email", "route")
 
     return builder.compile(checkpointer=checkpointer, name="inventory_agent").with_config(
         {"recursion_limit": settings.recursion_limit}

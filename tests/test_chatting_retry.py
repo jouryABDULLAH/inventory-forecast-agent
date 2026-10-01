@@ -1,3 +1,4 @@
+from workflow_helpers import planning
 import json
 
 import httpx
@@ -51,7 +52,7 @@ def test_respond_retry_keeps_analysis_without_repeating_tools(monkeypatch, failu
     attempts = inject_failures(monkeypatch, errors, "respond")
     graph = workflow.build_graph(
         model=ScriptedModel(responses=[
-            intake(), route("analysis"), call("query_sales"), AIMessage(content="How many days?"),
+            intake(), *planning('analysis'), call("query_sales"), AIMessage(content="How many days?"),
             report(status="needs_input", question="How many days?"), answer("How many days?"),
         ]),
         tools=[query_sales], settings=Settings(_env_file=None),
@@ -112,43 +113,45 @@ def test_intake_retries_structured_output_validation_error(monkeypatch):
     assert result["messages"][-1].content == "Hello"
 
 
-def inject_orchestrator_failures(monkeypatch, errors):
-    factory = workflow.orchestrator_agent
+def inject_decompose_failures(monkeypatch, errors):
+    from langchain_core.runnables import RunnableLambda
+    factory = workflow.create_agent
     attempts = []
 
-    def build(model):
-        agent = factory(model)
+    def build(model, **kwargs):
+        agent = factory(model, **kwargs)
+        if kwargs.get("name") != "decompose":
+            return agent
 
-        class Orchestrator:
-            def invoke(self, payload, config):
-                attempts.append(list(payload["messages"]))
-                if len(attempts) <= len(errors):
-                    raise errors[len(attempts) - 1]
-                return agent.invoke(payload, config)
+        def invoke(payload, config):
+            attempts.append(list(payload["messages"]))
+            if len(attempts) <= len(errors):
+                raise errors[len(attempts) - 1]
+            return agent.invoke(payload, config)
 
-        return Orchestrator()
+        return RunnableLambda(invoke)
 
-    monkeypatch.setattr(workflow, "orchestrator_agent", build)
+    monkeypatch.setattr(workflow, "create_agent", build)
     return attempts
 
 
-def test_orchestrator_retries_structured_output_validation_error(monkeypatch):
-    attempts = inject_orchestrator_failures(monkeypatch, [invalid_output("OrchestratorDecision")])
+def test_decompose_retries_structured_output_validation_error(monkeypatch):
+    attempts = inject_decompose_failures(monkeypatch, [invalid_output("Instructions")])
     graph = workflow.build_graph(
         model=ScriptedModel(responses=[
-            intake(), route("analysis"), AIMessage(content="Sold 37 units."), report(),
+            intake(), *planning('analysis'), AIMessage(content="Sold 37 units."), report(),
         ]),
         tools=[], settings=Settings(_env_file=None),
     )
     result = graph.invoke({"messages": [("user", "Sales")]})
     assert len(attempts) == 2
-    assert "OrchestratorDecision JSON" in attempts[1][-1].content
+    assert attempts[1] == attempts[0]
     assert result["messages"][-1].content == "Sold 37 units."
 
 
-def test_orchestrator_validation_error_propagates_after_one_retry(monkeypatch):
-    errors = [invalid_output("OrchestratorDecision"), invalid_output("OrchestratorDecision")]
-    attempts = inject_orchestrator_failures(monkeypatch, errors)
+def test_decompose_validation_error_propagates_after_one_retry(monkeypatch):
+    errors = [invalid_output("Instructions"), invalid_output("Instructions")]
+    attempts = inject_decompose_failures(monkeypatch, errors)
     graph = workflow.build_graph(model=ScriptedModel(responses=[intake()]),
                                  tools=[], settings=Settings(_env_file=None))
     with pytest.raises(StructuredOutputValidationError) as raised:

@@ -31,7 +31,8 @@ def call(name, **args):
     return AIMessage(content="", tool_calls=[dict(name=name, args=args, id=name + "-call")])
 
 
-def intake(email_requested=False, recipient_email=None, proposal_id=None):
+def intake(email_requested=False, recipient_email=None, proposal_id=None,
+           resume_plan_id=None, replace_blocked_plan=False):
     return call(
         "ChatDecision",
         needs_work=True,
@@ -43,6 +44,8 @@ def intake(email_requested=False, recipient_email=None, proposal_id=None):
             recipient_email=recipient_email,
             proposal_id=proposal_id,
         ),
+        resume_plan_id=resume_plan_id,
+        replace_blocked_plan=replace_blocked_plan,
     )
 
 
@@ -55,7 +58,8 @@ def report(summary="Done", status="completed", question=None):
 
 
 def reply(text="Done"):
-    return call("ChatDecision", needs_work=False, reply=text, task=None)
+    return call("ChatDecision", needs_work=False, reply=text, task=None,
+                resume_plan_id=None, replace_blocked_plan=False)
 
 
 def answer(text="Done"):
@@ -67,8 +71,34 @@ def analysis_flow(*tool_calls, text="Done", proposal_id=None):
     """A completed analysis turn; its text is the final message, so chatting is not called."""
     return [
         intake(proposal_id=proposal_id),
-        route("analysis"),
+        *planning("analysis"),
         *tool_calls,
         AIMessage(content=text),
         report(text),
+    ]
+
+
+def steps(*texts, depends=None):
+    """Plan steps s1, s2, ... with optional {step_number: [dependency IDs]}."""
+    depends = depends or {}
+    return [{"id": f"s{number}", "instruction": text, "depends_on": depends.get(number, [])}
+            for number, text in enumerate(texts, start=1)]
+
+
+def planning(*specialists):
+    """Successful decomposition, comparison, and assignment for a scripted test.
+
+    Each email step depends on the analysis step before it, when there is one.
+    """
+    depends = {
+        number: [f"s{number - 1}"]
+        for number, name in enumerate(specialists, start=1)
+        if name == "email" and number > 1 and specialists[number - 2] == "analysis"
+    }
+    return [
+        call("Instructions",
+             instructions=steps(*(f"Perform {name} work" for name in specialists),
+                                depends=depends)),
+        call("InstructionReview", issues=[]),
+        call("InstructionRoutes", next_steps=list(specialists)),
     ]

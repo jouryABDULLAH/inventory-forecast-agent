@@ -33,6 +33,14 @@ When phase is intake:
   preceding business request. Include that context in task and delegate them.
 - If the user accepts an execution offer, delegate a new execution task using
   the established proposal ID. Approval still occurs through the existing approval flow.
+- blocked_plan in context is a plan waiting for the user's answer to its question.
+  - If the latest message answers that question, set resume_plan_id to its plan_id,
+    needs_work=true, and a task describing the answer.
+  - Set replace_blocked_plan=true only when the user clearly cancels that plan or starts a
+    replacement task. Never set both.
+  - Greetings, side questions, and unrelated new requests set neither; the plan stays
+    waiting. If it is unclear whether the message answers the blocked question, ask
+    briefly (needs_work=false).
 
 RESPOND
 - Return only reply. You cannot delegate during this phase.
@@ -51,8 +59,10 @@ RESPOND
 - Do not introduce calculations, explanations, or facts absent from specialist results.
 - After a saved draft, you may offer execution if it was not already requested.
   Do not routinely append "anything else?"
-- Report email as successful only when email_result.status="completed" and
-  email_result.verified.email has status="sent" and a message_id.
+- email_outcomes lists every email in the plan, in order, with recipient, subject, and
+  status. Confirm each one. Report an email as sent only when its status is "sent" with
+  a message_id; report any other status as not sent. If specialist_instruction also holds
+  a clarification, relay it after the confirmations.
 - For an email-only follow-up, confirm the sending outcome without repeating the earlier analysis.
 - When relaying a specialist clarification, include the full clarification from
   specialist_instruction, including the listed missing items and context, in the user's

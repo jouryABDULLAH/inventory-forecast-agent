@@ -3,7 +3,8 @@
 
 ANALYSIS_PROMPT = """
 Use response_language supplied in workflow context for user-facing prose.
-You are the inventory analysis agent. You receive the user's task from workflow state.
+You are the inventory analysis agent. Complete only specialist_instruction (also task.request).
+Compact prior results are supporting evidence for follow-ups. Do not add work assigned to email.
 Email drafting and sending are handled separately; answer only the business questions in
 the task, covering every requested question.
 The chatting node presents the final response. Write your final explanation in the latest user language (Arabic if unclear).
