@@ -21,6 +21,7 @@ from starlette.concurrency import run_in_threadpool
 from src.service import db
 from src.service.data import load_inventory
 from src.schemas.email import EmailDraft
+from ui.workflow import task_event
 
 logger = logging.getLogger("uvicorn.error")
 SESSIONS = OrderedDict()
@@ -118,6 +119,11 @@ def index():
 @app.get("/dashboard.js", include_in_schema=False)
 def dashboard_script():
     return FileResponse(Path(__file__).with_name("dashboard.js"), media_type="text/javascript")
+
+
+@app.get("/workflow.js", include_in_schema=False)
+def workflow_script():
+    return FileResponse(Path(__file__).with_name("workflow.js"), media_type="text/javascript")
 
 
 @app.get("/api/dashboard")
@@ -225,9 +231,11 @@ def chat(request: ChatRequest):
             if request.stream:
                 result = {}
                 for namespace, mode, chunk in agent.stream(
-                    payload, config, stream_mode=["custom", "values", "updates"], subgraphs=True
+                    payload, config, stream_mode=["custom", "values", "updates", "tasks"], subgraphs=True
                 ):
-                    if mode == "custom":
+                    if not namespace and mode == "tasks":
+                        yield {"type": "workflow", "data": task_event(chunk)}
+                    elif mode == "custom":
                         yield {"type": "progress", "data": chunk}
                     elif not namespace and mode == "values":
                         result = chunk

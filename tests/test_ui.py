@@ -391,6 +391,11 @@ def test_tool_progress_streams_through_nested_agent(client, monkeypatch, tool_na
     assert response.headers["content-type"].startswith("application/x-ndjson")
     events = [json.loads(line) for line in response.text.splitlines()]
     count = 8 if tool_name == "propose_purchase_request" else 1
+    workflow = [event["data"] for event in events if event["type"] == "workflow"]
+    assert [event["node"] for event in workflow if event["status"] == "running"] == [
+        "chatting", "decompose", "compare", "route", "analysis", "route"]
+    assert all(set(event) == {"id", "node", "status"} for event in workflow)
+    events = [event for event in events if event["type"] != "workflow"]
     assert [event["type"] for event in events] == ["session", *(["progress"] * count), "result"]
     if count == 8:
         assert [event["data"][0] for event in events[1:8]] == list("1234567")
