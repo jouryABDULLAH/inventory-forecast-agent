@@ -575,7 +575,8 @@ def build_graph(
                                                           previous["summary"])
                 logger.info("route | to chatting")
                 return update
-        if index == len(routes):
+            
+        if index == len(routes): # every step is done. Count the emails and send them to Chatting agent to confirm
             emails = sum("email_outcome" in state["step_results"].get(step["id"], {})
                          for step in steps)
             if emails:
@@ -585,6 +586,7 @@ def build_graph(
             logger.info("route | end")
             return {"next_step": "end", "phase": "intake", "task": None,
                     "specialist_instruction": None}
+        
         next_step = routes[index]
         task = state["task"]
         question = None
@@ -595,10 +597,12 @@ def build_graph(
                 question = "Ask for the recipient email address."
             elif not steps[index]["depends_on"] or _unresolved_sources(state, steps[index]):
                 question = "Ask which established results should be emailed."
+        
         update = {"instruction_routes": routes,
                   "next_step": "chatting" if question else next_step,
                   "phase": "respond" if question else "working",
                   "specialist_instruction": question or steps[index]["instruction"]}
+        
         if question and task["email_requested"]:
             # The user can supply the recipient or the results; the email step then resumes.
             update["blocked_plan"] = blocked_plan(state, routes, index, question)
