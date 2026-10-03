@@ -47,7 +47,22 @@
   .proposal-detail-panel summary {cursor:pointer; font-size:13px; padding:8px 0;}
   .proposal-detail-panel .empty-lines {padding:14px; margin:0; color:#536b76; font-size:13px;}
   .tabs {overflow-x: auto;}
-  .workflow-view {position:fixed; top:12px; right:12px; z-index:20; width:min(300px, calc(100vw - 24px)); margin:0; padding:8px 10px; background:#fffffff2; backdrop-filter:blur(8px); border:1px solid #27404b20; border-radius:10px; box-shadow:0 3px 14px #27404b0d;}
+  .workflow-view {margin:0 0 16px; padding:8px 10px; background:#fff; border:1px solid #27404b20; border-radius:10px;}
+  #activity-toggle {position:fixed; right:14px; bottom:14px; z-index:31; background:white; font-size:12px; box-shadow:0 3px 14px #27404b14;}
+  #activity-sidebar {position:fixed; inset:0 0 0 auto; width:var(--activity-width, 340px); max-width:95vw; z-index:30; padding:18px 14px 65px; background:#f5f8fa; border-left:1px solid #27404b26; overflow-y:auto; box-shadow:-6px 0 24px #27404b0a;}
+  #activity-resize {position:fixed; top:0; bottom:0; right:calc(var(--activity-width, 340px) - 8px); width:8px; cursor:ew-resize; touch-action:none; z-index:32;}
+  #activity-resize:hover, #activity-resize:focus-visible {background:#27404b33; outline:none;}
+  body.activity-resizing, body.activity-resizing * {cursor:ew-resize !important; user-select:none !important;}
+  #activity-sidebar h2 {font-size:15px; margin:0 0 16px;}
+  #activity-sidebar summary {cursor:pointer; font-size:12px; font-weight:600;}
+  .logs-note, #logs-status {font-size:11px; color:#536b76;}
+  .logs-controls {display:flex; align-items:center; gap:8px; margin:10px 0;}
+  .logs-controls button, .logs-controls select {font:inherit; font-size:11px; padding:4px 7px; border:1px solid #27404b33; border-radius:6px; background:white; color:inherit;}
+  #log-entries {height:55vh; min-height:150px; overflow:auto; background:white; border:1px solid #27404b20; border-radius:8px; padding:8px; font:11px/1.7 ui-monospace,monospace;}
+  .log-entry {white-space:pre; border-bottom:1px solid #27404b0c; padding:3px 0;}
+  .log-entry[data-level="WARNING"] {color:#986915;}
+  .log-entry[data-level="ERROR"], .log-entry[data-level="CRITICAL"] {color:#ad3935;}
+  @media (min-width:1100px) {body.activity-open {padding-right:var(--activity-width, 340px);} body.activity-open .composer {right:var(--activity-width, 340px);}}
   .workflow-view summary {cursor:pointer; font-size:11px; font-weight:500;}
   .workflow-view p {display:none;}
   #workflow-status {font-size:10px; font-weight:400; color:#536b76; margin-left:6px;}
@@ -196,11 +211,6 @@
 </div>
 <div id="chat-panel" role="tabpanel" aria-labelledby="chat-tab">
 <main>
-<details class="workflow-view" id="workflow-view" open hidden>
-  <summary>Workflow <span id="workflow-status" role="status" aria-live="polite"></span></summary>
-  <p>Actual top-level node visits, in execution order. Repeated boxes are repeated invocations. Finished means the node returned, not that an action succeeded.</p>
-  <div id="workflow-track" role="group" aria-label="Observed graph execution"></div>
-</details>
   <section id="messages" role="log" aria-label="Conversation" aria-live="polite"></section>
 </main>
 <div class="composer">
@@ -612,7 +622,29 @@ $('reset').onclick = async () => {
   finally {unlock();}
 };
 </script>
+<button id="activity-toggle" class="outline" type="button" aria-controls="activity-sidebar" aria-expanded="false">Activity</button>
+<aside id="activity-sidebar" aria-label="Workflow and server logs" hidden>
+  <div id="activity-resize" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize activity sidebar" aria-controls="activity-sidebar" title="Drag to resize, or use left and right arrow keys"></div>
+  <h2>Activity</h2>
+  <details class="workflow-view" id="workflow-view" open>
+    <summary>Workflow <span id="workflow-status" role="status" aria-live="polite">No activity yet</span></summary>
+    <p>Actual top-level node visits, in execution order. Finished means the node returned, not that an action succeeded.</p>
+    <div id="workflow-track" role="group" aria-label="Observed graph execution"></div>
+  </details>
+  <details id="logs-view" open>
+    <summary>Live logs</summary>
+    <p class="logs-note">Server-wide application logs · all chats · latest 500 entries. Full lines scroll horizontally.</p>
+    <div class="logs-controls">
+      <select id="logs-level" aria-label="Filter logs"><option value="all">All levels</option><option value="WARNING">Warnings + errors</option><option value="ERROR">Errors</option></select>
+      <button id="logs-pause" type="button">Pause</button>
+      <button id="logs-clear" type="button">Clear view</button>
+    </div>
+    <p id="logs-status" role="status">Waiting for logs</p>
+    <div id="log-entries" role="region" aria-label="Server log entries" tabindex="0"></div>
+  </details>
+</aside>
 <script src="/dashboard.js"></script>
 <script src="/workflow.js"></script>
+<script src="/activity.js"></script>
 </body>
 </html>

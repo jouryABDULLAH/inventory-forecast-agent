@@ -58,9 +58,12 @@ def get_agent():
 
 @asynccontextmanager
 async def lifespan(app):
-    logging.basicConfig(
-        level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
-    )
+    from src.logs import configure_logging
+
+    configure_logging()
+    from ui.logs import attach_logs, detach_logs
+
+    attach_logs()
     await run_in_threadpool(db.init_db)
     if (await run_in_threadpool(db.get_inventory_state)).empty:
         inventory = await run_in_threadpool(load_inventory)
@@ -76,6 +79,7 @@ async def lifespan(app):
             )
     logger.info("Demo database initialized; existing inventory preserved")
     yield
+    detach_logs()
     if TRACER_PROVIDER is not None:
         await run_in_threadpool(TRACER_PROVIDER.force_flush)
 
@@ -124,6 +128,18 @@ def dashboard_script():
 @app.get("/workflow.js", include_in_schema=False)
 def workflow_script():
     return FileResponse(Path(__file__).with_name("workflow.js"), media_type="text/javascript")
+
+
+@app.get("/activity.js", include_in_schema=False)
+def activity_script():
+    return FileResponse(Path(__file__).with_name("activity.js"), media_type="text/javascript")
+
+
+@app.get("/api/logs")
+def recent_logs(after: int = Query(default=0, ge=0)):
+    from ui.logs import BUFFER
+
+    return BUFFER.snapshot(after)
 
 
 @app.get("/api/dashboard")

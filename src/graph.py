@@ -1,8 +1,8 @@
 """Reviewed instruction decomposition with sequential specialist execution."""
 
 import json
-import logging
 import re
+import time
 from collections.abc import Sequence
 from uuid import uuid4
 
@@ -13,6 +13,7 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, Tool
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import BaseTool
 from langgraph.checkpoint.base import BaseCheckpointSaver
+from langgraph.errors import GraphBubbleUp
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 
@@ -25,11 +26,50 @@ from src.prompts.planning import DECOMPOSE_PROMPT, COMPARE_PROMPT, ROUTE_PROMPT
 from src.config import Settings
 from src.model import create_model, create_translator_model
 from src.agents.translation import Translator, _protected
+from src.logs import get_logger, preview, short_id
 from src.schemas.chatting import ChatDecision, ChatReply
 from src.schemas.specialist import SpecialistReport, SpecialistResult, ToolResult
 from src.state import WorkflowState
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
+
+
+def _node(name):
+    """Log one start/finish pair per node visit, with its duration."""
+    def decorate(function):
+        def run(state, config):
+            logger.info("%s start", name)
+            started = time.monotonic()
+            try:
+                update = function(state, config)
+            except GraphBubbleUp:
+                # An approval pause or resume signal, not a failure; the tool logs the pause.
+                logger.info("%s paused %.1fs", name, time.monotonic() - started)
+                raise
+            except Exception as exc:
+                logger.error("%s failed %.1fs | %s: %s", name, time.monotonic() - started,
+                             type(exc).__name__, _shorten_error(exc))
+                raise
+            logger.info("%s finish %.1fs", name, time.monotonic() - started)
+            return update
+        return run
+    return decorate
+
+
+def _log_issues(blocking: list[str], advisory: list[str]) -> None:
+    """List every comparison issue in full, one per line."""
+    for issue in blocking:
+        logger.warning("  blocking | %s", issue)
+    for issue in advisory:
+        logger.warning("  advisory | %s", issue)
+
+
+def _shorten_error(exc: Exception) -> str:
+    """Short reason plus provider error code, when the provider supplied one."""
+    body = getattr(exc, "body", None)
+    error = body.get("error", body) if isinstance(body, dict) else {}
+    code = error.get("code") if isinstance(error, dict) else None
+    return f"{code} {preview(exc, 60)}" if code else preview(exc, 60)
 
 def _compact(record: dict | None) -> dict | None:
     """Copy a result without raw tool outputs, adding facts verified from those outputs."""
@@ -278,19 +318,19 @@ def build_graph(
         translator=translator,
     )
 
+    @_node("chatting")
     def chatting_node(state: WorkflowState, config: RunnableConfig):
         responding = state.get("phase") == "respond"
         phase = "respond" if responding else "intake"
         languages = {key: state.get(key) for key in ("response_language", "email_language")}
         if not responding:
             latest_user = next(m for m in reversed(state["messages"]) if m.type == "human")
+            logger.info("request | %s", preview(latest_user.text))
             languages = translator.resolve(latest_user.text, languages, config)
+            logger.info("translate | lang reply=%s email=%s",
+                        languages["response_language"], languages["email_language"])
             state = {**state, **languages} # type: ignore
-        # Analysis text is now its own message; the separate-display flag is disabled.
-        # if not responding:
-        #     state = {**state, "analysis_generated_this_turn": False}
-
-        # One entry per email step in this plan, from verified send results, in plan order.
+            
         email_outcomes = [
             record["email_outcome"]
             for step in state.get("instructions") or []
@@ -331,7 +371,7 @@ def build_graph(
                     if not isinstance(error, dict) or error.get("code") != "json_validate_failed":
                         raise
                 if attempt == 0:
-                    logger.warning("Chatting JSON validation failed during %s; retrying once", phase)
+                    logger.warning("retry chatting JSON 1/1 | %s phase", phase)
                     schema = "ChatReply JSON object with reply" if responding else (
                         "ChatDecision JSON object with needs_work, reply, and task"
                     )
@@ -378,6 +418,7 @@ def build_graph(
             new_task = decision.task or {}
             if new_task.get("recipient_email"):
                 task.update(email_requested=True, recipient_email=new_task["recipient_email"])
+            logger.info("chatting | resume %s at %s", blocked["plan_id"], blocked["step_id"])
             return {
                 **languages,
                 "phase": "resume",
@@ -395,6 +436,12 @@ def build_graph(
                 "email_result": None,
             }
         if decision.needs_work:
+            plan_id = f"plan-{uuid4().hex[:8]}"
+            task = decision.task or {}
+            logger.info("chatting | new %s%s%s", plan_id,
+                        " email→" + short_id(task.get("recipient_email"))
+                        if task.get("email_requested") else "",
+                        " replaces blocked" if decision.replace_blocked_plan else "")
             # A side task keeps the blocked plan; only an explicit replacement abandons it.
             # Completed actions of an abandoned plan stay in result_history.
             return {
@@ -402,7 +449,7 @@ def build_graph(
                 "phase": "working",
                 "task": decision.task, # type: ignore
                 "latest_user_message": latest_user.text,
-                "plan_id": f"plan-{uuid4().hex[:8]}",
+                "plan_id": plan_id,
                 "instructions": [], "comparison_issues": [], "step_results": {},
                 "decomposition_attempts": 0, "instruction_routes": [], "instruction_idx": 0,
                 "specialist_instruction": None,
@@ -416,6 +463,8 @@ def build_graph(
         # if not reply.strip() and not (responding and state.get("analysis_generated_this_turn")):
         if not reply.strip():
             raise ValueError("A direct response requires a non-empty reply.")
+        logger.info("chatting | %s | %s", "final respond" if responding else "reply",
+                    preview(reply))
         reply = translator.translate(reply, state["response_language"], config)
         return {
             **languages,
@@ -426,12 +475,20 @@ def build_graph(
             # **({} if responding else {"analysis_generated_this_turn": False}),
         }
 
+    @_node("decompose")
     def decompose_node(state, config):
         output = decompose_agent.invoke({"messages": _planning_messages(state)}, config)
         instructions = Instructions.model_validate(output["structured_response"]).instructions
+        attempt = state["decomposition_attempts"] + 1
+        logger.info("decompose#%d | %d steps", attempt, len(instructions))
+        for step in instructions:
+            logger.info("  %s%s | %s", step.id,
+                        f" ← {','.join(step.depends_on)}" if step.depends_on else "",
+                        step.instruction)
         return {"instructions": [step.model_dump() for step in instructions],
-                "decomposition_attempts": state["decomposition_attempts"] + 1}
+                "decomposition_attempts": attempt}
 
+    @_node("compare")
     def compare_node(state, config):
         """Blocking code checks plus advisory model review; at most one reconstruction."""
         output = compare_agent.invoke({"messages": _planning_messages(state)}, config)
@@ -449,18 +506,27 @@ def build_graph(
             f"{issue.category}: {issue.detail} (evidence: \"{issue.evidence_quote}\")"
             for issue in review.issues if _supported(issue, user_texts, steps)
         ]
-        if len(advisory) < len(review.issues):
-            logger.info("Dropped %d review issues without verbatim evidence",
-                        len(review.issues) - len(advisory))
+        dropped = len(review.issues) - len(advisory)
+        attempt = state["decomposition_attempts"]
         if state["decomposition_attempts"] < 2:
-            return {"comparison_issues": blocking + advisory}
+            issues = blocking + advisory
+            logger.info("compare#%d | %s (blocking %d, advisory %d, dropped %d)", attempt,
+                        "rebuild" if issues else "accepted", len(blocking), len(advisory), dropped)
+            _log_issues(blocking, advisory)
+            return {"comparison_issues": issues}
         if blocking:
+            logger.warning("compare#%d | rejected (blocking %d)", attempt, len(blocking))
+            _log_issues(blocking, advisory)
             return {"comparison_issues": blocking, "phase": "respond", "specialist_instruction": (
                 "Request planning failed verification. No specialist actions were performed. "
                 "Explain the failure briefly; do not invent missing user requirements."
             )}
         if advisory:
-            logger.warning("Proceeding with plan despite advisory review issues: %s", advisory)
+            logger.warning("compare#%d | accepted with %d advisory issue(s)",
+                           attempt, len(advisory))
+            _log_issues([], advisory)
+        else:
+            logger.info("compare#%d | accepted", attempt)
         return {"comparison_issues": []}
 
     def blocked_plan(state, routes, index, question):
@@ -472,6 +538,7 @@ def build_graph(
             "task": state["task"],
         }
 
+    @_node("route")
     def route_node(state, config):
         steps = state["instructions"]
         routes = state["instruction_routes"]
@@ -481,11 +548,23 @@ def build_graph(
             }, ensure_ascii=False))]}, config)
 
             routes = InstructionRoutes.model_validate(output["structured_response"]).next_steps
+            logger.info("route | classified %d steps | %s", len(routes), " · ".join(
+                f"{step['id']} {route}"
+                for step, route in zip(steps, routes, strict=False)))
 
-            if (len(routes) != len(steps)):  # or len(set(routes)) != len(routes)  or routes == ["email", "analysis"]):
+            if (len(routes) != len(steps)):  
+                logger.warning("%s failed | routing returned %d routes for %d steps",
+                               state.get("plan_id"), len(routes), len(steps))
                 return {"phase": "respond", "next_step": "chatting",
                         "specialist_instruction": "Instruction routing failed; no actions were performed."}
         index = state["instruction_idx"]
+        if not state["instruction_routes"]:
+            logger.info("%s %s | %d steps", state.get("plan_id"),
+                        "resume at " + steps[index]["id"] if index else "start", len(steps))
+            for step, route in zip(steps, routes, strict=False):
+                logger.info("  %s %s%s | %s", step["id"], route,
+                            f" ← {','.join(step['depends_on'])}" if step["depends_on"] else "",
+                            preview(step["instruction"], 60))
         if index:
             previous = state["step_results"][steps[index - 1]["id"]]
             if previous["status"] != "completed":
@@ -494,11 +573,16 @@ def build_graph(
                 if previous["status"] == "needs_input":
                     update["blocked_plan"] = blocked_plan(state, routes, index - 1,
                                                           previous["summary"])
+                logger.info("route | to chatting")
                 return update
         if index == len(routes):
-            if any("email_outcome" in state["step_results"].get(step["id"], {}) for step in steps):
+            emails = sum("email_outcome" in state["step_results"].get(step["id"], {})
+                         for step in steps)
+            if emails:
+                logger.info("route | to chatting")
                 return {"next_step": "chatting", "phase": "respond",
                         "specialist_instruction": "Confirm every email outcome in email_outcomes."}
+            logger.info("route | end")
             return {"next_step": "end", "phase": "intake", "task": None,
                     "specialist_instruction": None}
         next_step = routes[index]
@@ -518,6 +602,13 @@ def build_graph(
         if question and task["email_requested"]:
             # The user can supply the recipient or the results; the email step then resumes.
             update["blocked_plan"] = blocked_plan(state, routes, index, question)
+            logger.warning("%s blocked | %s %s", state.get("plan_id"), steps[index]["id"],
+                           preview(question))
+        if question:
+            logger.info("route | to chatting | %s", preview(question))
+        else:
+            logger.info("route | to %s - %s | %s", next_step, steps[index]["id"],
+                        preview(steps[index]["instruction"], 60))
         return update
 
     def run_specialist(agent, name, state, config):
@@ -531,6 +622,25 @@ def build_graph(
         record = result.model_dump(mode="json")
         if name == "email":
             record["email_outcome"] = _email_outcome(step_id, record, raw)
+            outcome = record["email_outcome"]
+            # A rejected send has no verified recipient; fall back to the attempted one.
+            recipient = outcome.get("recipient_email") or next(
+                (call["args"].get("recipient_email") for message in reversed(raw["messages"])
+                 if isinstance(message, AIMessage) for call in message.tool_calls
+                 if call["name"] == "send_email"), None)
+            logger.info("email %s %s | %s", step_id, outcome.get("status"), short_id(recipient))
+       
+        tools = ", ".join(f"{r['tool_name']} {r['status']}" for r in record["tool_results"])
+        logger.info("%s %s result %s | tools: %s", name, step_id, record["status"], tools or "none")
+        plan_id, steps = state.get("plan_id"), state["instructions"]
+        if record["status"] == "needs_input":
+            logger.warning("%s blocked | %s %s", plan_id, step_id, preview(record["summary"]))
+        elif record["status"] != "completed":
+            logger.warning("%s failed | %s %s", plan_id, step_id, record["status"])
+        elif state["instruction_idx"] + 1 == len(steps):
+            emails = sum("email_outcome" in results
+                         for results in [*state.get("step_results", {}).values(), record])
+            logger.info("%s completed | %d steps, %d email(s)", plan_id, len(steps), emails)
         return {
             "instruction_idx": state["instruction_idx"] + 1,
             name + "_result": record,
@@ -538,6 +648,7 @@ def build_graph(
             "result_history": [*state.get("result_history", []), {"agent": name, **record}],
         }
 
+    @_node("analysis")
     def analysis_node(state: WorkflowState, config: RunnableConfig):
         update = run_specialist(analysis, "analysis", state, config)
         # update["analysis_generated_this_turn"] = update["analysis_result"]["status"] != "failed"
@@ -552,6 +663,7 @@ def build_graph(
         ))]
         return update
 
+    @_node("email")
     def email_node(state: WorkflowState, config: RunnableConfig):
         return run_specialist(email, "email", state, config)
 

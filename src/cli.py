@@ -2,8 +2,8 @@
 
 import argparse
 import asyncio
-import logging
 
+from src.logs import configure_logging
 from src.tracing import setup_tracing
 
 
@@ -17,9 +17,7 @@ async def run(prompt: str) -> None:
 
 
 def main() -> None:
-    logging.basicConfig(
-        level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
-    )
+    configure_logging()
     parser = argparse.ArgumentParser(description="Run the inventory planning agent.")
     parser.add_argument("prompt", help="Question or task for the agent")
     args = parser.parse_args()

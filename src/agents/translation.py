@@ -92,11 +92,12 @@ class Translator:
                     raise TranslationError(
                         "Translation changed protected values or table structure."
                     )
+                logger.info("translate | %s ok", language)
                 return result
             except (ValidationError, TranslationError) as exc:
-                logger.warning("Translation attempt %d failed: %s", attempt, exc)
+                logger.warning("retry translate %d/2 | %s: %s", attempt, type(exc).__name__, exc)
                 if strict and attempt == 2:
                     raise
         # Exact untranslated text is safer than failing the turn or showing altered values.
-        logger.warning("Translation failed twice; delivering the original text.")
+        logger.warning("translate | fallback original (%s)", language)
         return text

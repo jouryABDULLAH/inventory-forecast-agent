@@ -5,7 +5,11 @@ import json
 from langchain_core.tools import ToolException, tool
 from langgraph.types import interrupt
 
+from src.logs import get_logger
 from src.service.db import apply_proposal_decision, get_proposal
+from src.tools._approval import decided, first_request
+
+logger = get_logger(__name__)
 
 
 @tool
@@ -23,6 +27,9 @@ def execute_proposal(proposal_id: str, only_transfers: bool = False) -> str:
         if proposal["status"] != "draft":
             result = apply_proposal_decision(proposal_id, "approved", approved_payload=payload)
         else:
+            if first_request(f"proposal:{proposal_id}"):
+                logger.warning("approval waiting | proposal %s v%s",
+                               proposal_id, proposal["version"])
             decision = interrupt({
                 "kind": "proposal", "proposal_id": proposal_id, "version": proposal["version"],
                 "message": f"راجع المقترح المحفوظ {proposal_id} (الإصدار {proposal['version']}) "
@@ -30,6 +37,8 @@ def execute_proposal(proposal_id: str, only_transfers: bool = False) -> str:
                 "transfers": payload["transfers"], "orders": payload["purchase_orders"],
                 "only_transfers": only_transfers,
             })
+            decided(f"proposal:{proposal_id}")
+            logger.info("approval %s | proposal %s", decision, proposal_id)
             # Resume decisions control this execution; they never supply replacement lines or IDs.
             if decision == "approved" and only_transfers:
                 decision = "transfers_only"

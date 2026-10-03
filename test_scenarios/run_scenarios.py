@@ -16,8 +16,10 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 os.chdir(ROOT)  # OAuth file paths are relative to the project root.
 
+from src.logs import configure_logging  # noqa: E402
 from src.tracing import setup_tracing  # noqa: E402
 
+configure_logging()
 tracer_provider = setup_tracing()  # Must run before LangChain, LangGraph, or src.graph imports.
 
 from langchain_core.messages import AIMessage  # noqa: E402

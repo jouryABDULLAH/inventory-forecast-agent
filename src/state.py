@@ -41,15 +41,15 @@ class WorkflowState(AgentState):
     plan_id: str | None
     instructions: list[dict[str, Any]]  # PlanStep records: id, instruction, depends_on.
     step_results: dict[str, dict[str, Any]]  # SpecialistResult records keyed by step ID.
+
     # Snapshot of a plan waiting for user input: plan_id, step_id, step_index, question,
     # instructions, instruction_routes, step_results, task.
     blocked_plan: dict[str, Any] | None
     comparison_issues: list[str]
     decomposition_attempts: int
-    instruction_routes: list[Literal["analysis", "email"]]
+    instruction_routes: list[Specialist]
     instruction_idx: int
-    # plan
-    # step_idx
+
 
     next_step: Literal["analysis", "email", "chatting", "end"]
     specialist_instruction: str | None  # Checked instruction selected by route, or a code-generated reply instruction.
@@ -57,6 +57,5 @@ class WorkflowState(AgentState):
     # JSON-serializable SpecialistResult records, validated by the node wrappers.
     analysis_result: dict[str, Any] | None
     email_result: dict[str, Any] | None
-    # analysis_generated_this_turn: bool  # The UI displays this turn's analysis_result.
 
     result_history: list[dict[str, Any]]  # Code-collected prior results for follow-up questions.

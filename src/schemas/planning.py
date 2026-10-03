@@ -5,6 +5,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+Specialists = Literal["analysis", "email"]
 
 class PlanStep(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -62,7 +63,7 @@ class InstructionReview(BaseModel):
 
 class InstructionRoutes(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    next_steps: list[Literal["analysis", "email"]] = Field(
+    next_steps: list[Specialists] = Field(
         min_length=1, max_length=6,
         description="One specialist per instruction, in the same order. Never rewrite instructions.",
     )
