@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from src.state import TaskContext
@@ -32,9 +34,15 @@ class ChatDecision(BaseModel):
     replace_blocked_plan: bool = Field(description=(
         "True only when the user clearly cancels the blocked plan or starts a replacement task."
     ))
+    saved_email_action: Literal["send", "discard"] | None = Field(description=(
+        "Set when pending_email is open and the latest message asks to send it as it stands "
+        "(\"ارسله\", \"send it\") or to discard it. Null for an edit or anything else."
+    ))
 
     @model_validator(mode="after")
     def validate_decision(self):
+        if self.saved_email_action and (self.needs_work or self.resume_plan_id):
+            raise ValueError("A saved-email action is handled by code, not by a delegated task.")
         if self.resume_plan_id and self.replace_blocked_plan:
             raise ValueError("A decision cannot both resume and replace the blocked plan.")
         if self.resume_plan_id and not self.needs_work:

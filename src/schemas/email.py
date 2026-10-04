@@ -1,6 +1,8 @@
 """Editable approval fields shared by the API and email tool."""
 
-from pydantic import BaseModel, ConfigDict, model_validator
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from src.service.gmail import validate_email
 
@@ -18,3 +20,11 @@ class EmailDraft(BaseModel):
         self.recipient_email = self.recipient_email.strip()
         self.subject = self.subject.strip()
         return self
+
+
+class EmailAction(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    action: Literal["send", "discard"]
+    draft_id: str = Field(min_length=1)
+    version: int = Field(gt=0)

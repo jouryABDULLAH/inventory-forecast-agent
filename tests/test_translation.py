@@ -124,3 +124,34 @@ def test_address_followup_passes_previous_language_to_resolver():
 
     previous = {"response_language": "Arabic", "email_language": "French"}
     assert Translator(CaptureModel()).resolve("a@example.com", previous) == previous
+
+
+def draft_edit(subject, latest, draft_id="E-1"):
+    args = {"recipient_email": "a@example.com", "subject": subject, "content": "Sold 37"}
+    if draft_id:
+        args["draft_id"] = draft_id
+    return ToolCallRequest(
+        tool_call={"name": "draft_email", "id": "draft-1", "type": "tool_call", "args": args},
+        tool=None, state={}, runtime=SimpleNamespace(config={"configurable": {
+            "email_language": "Arabic", "latest_user_message": latest}}),
+    )
+
+
+@pytest.mark.parametrize("subject,latest,draft_id,expected", [
+    # A subject the user dictated for an edit stays exactly as written.
+    ("Weekly sales", "change the subject to Weekly sales", "E-1", "Weekly sales"),
+    # Not dictated: translated as before.
+    ("Weekly sales", "make it more formal", "E-1", "المبيعات الأسبوعية"),
+    # A new draft is not an edit: translated as before.
+    ("Weekly sales", "change the subject to Weekly sales", None, "المبيعات الأسبوعية"),
+])
+def test_dictated_subject_kept_only_for_draft_edits(subject, latest, draft_id, expected):
+    responses = ([] if expected == subject else
+                 [AIMessage(content=json.dumps({"text": "المبيعات الأسبوعية"}, ensure_ascii=False))])
+    model = FakeMessagesListChatModel(responses=[
+        *responses, AIMessage(content=json.dumps({"text": "بيع 37"}, ensure_ascii=False))])
+    seen = []
+    EmailLanguageMiddleware(Translator(model)).wrap_tool_call(
+        draft_edit(subject, latest, draft_id), lambda prepared: seen.append(prepared.tool_call["args"]))
+    assert seen[0]["subject"] == expected
+    assert seen[0]["content"] == "بيع 37"

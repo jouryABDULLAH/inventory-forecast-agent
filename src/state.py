@@ -57,5 +57,8 @@ class WorkflowState(AgentState):
     # JSON-serializable SpecialistResult records, validated by the node wrappers.
     analysis_result: dict[str, Any] | None
     email_result: dict[str, Any] | None
+    pending_email: dict[str, Any] | None  # Saved email fields, ID/version and status.
+    email_action: dict[str, Any] | None  # UI Send/Discard for an exact draft version.
+    email_continuation: dict[str, Any] | None  # Remaining ordered plan, waiting for draft send.
 
     result_history: list[dict[str, Any]]  # Code-collected prior results for follow-up questions.

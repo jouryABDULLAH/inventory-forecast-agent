@@ -31,8 +31,10 @@ def inject_failures(monkeypatch, errors, phase):
 
         class Chatting:
             def invoke(self, payload, config):
+                # The code-built context is the JSON message carrying "phase".
                 context = next(json.loads(m.content) for m in reversed(payload["messages"])
-                               if m.type == "human" and m.content.startswith('{"task":'))
+                               if m.type == "human" and m.content.startswith('{')
+                               and '"phase":' in m.content)
                 if context["phase"] == phase:
                     attempts.append(list(payload["messages"]))
                     if len(attempts) <= len(errors):

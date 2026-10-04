@@ -30,6 +30,7 @@ from src.logs import get_logger, preview, short_id
 from src.schemas.chatting import ChatDecision, ChatReply
 from src.schemas.specialist import SpecialistReport, SpecialistResult, ToolResult
 from src.state import WorkflowState
+from src.tools.email import send_saved_email
 
 logger = get_logger(__name__)
 
@@ -82,6 +83,9 @@ def _compact(record: dict | None) -> dict | None:
         proposal_id = output.get("proposal_id")
         if result["tool_name"] == "propose_purchase_request" and succeeded and proposal_id:
             verified.setdefault("saved_proposal_ids", []).append(proposal_id)
+        elif result["tool_name"] == "draft_email" and succeeded and output.get("status") == "draft":
+            verified["email_draft"] = {key: output["draft"][key] for key in
+                                       ("id", "version", "status", "recipient_email", "subject")}
         elif result["tool_name"] == "send_email":
             sent = succeeded and output.get("status") == "sent" and output.get("message_id")
             verified["email"] = (
@@ -103,9 +107,10 @@ def _context(state: WorkflowState, phase: str, agent: str) -> HumanMessage:
 
     Only analysis receives raw tool outputs; other agents get code-verified facts instead.
     """
-    fields = ("task", "specialist_instruction", "analysis_result", "email_result",
+    fields = ("latest_user_message", "task", "specialist_instruction", "analysis_result",
+              "email_result",
               # "analysis_generated_this_turn",
-              "result_history", "response_language", "email_language")
+              "result_history", "response_language", "email_language", "pending_email")
     context = {key: state.get(key) for key in fields}
     if agent != "analysis":
         context["analysis_result"] = _compact(context["analysis_result"])
@@ -168,7 +173,9 @@ def _email_outcome(step_id: str, record: dict, raw: dict) -> dict:
     subject = next((call["args"].get("subject") for message in reversed(raw["messages"])
                     if isinstance(message, AIMessage) for call in message.tool_calls
                     if call["name"] == "send_email"), None)
-    email = _compact(record)["verified"].get("email") or {"status": "not_sent"}
+    verified = _compact(record)["verified"]
+    draft = verified.get("email_draft")
+    email = verified.get("email") or ({"status": "draft", **draft} if draft else {"status": "not_sent"})
     return {"step_id": step_id, "subject": subject, **email}
 
 
@@ -196,6 +203,8 @@ def _specialist_messages(state: WorkflowState, name: str) -> list[HumanMessage]:
         "email_language": state.get("email_language"),
         "phase": "working",
     }
+    if name == "email":
+        context["pending_email"] = state.get("pending_email")
     if name == "analysis":
         context.update(
             analysis_result=_compact(state.get("analysis_result")),
@@ -221,6 +230,7 @@ def _planning_messages(state: WorkflowState) -> list:
         "latest_user_message": latest,
         "resolved_request": resolved,
         "earlier_results": earlier,
+        "pending_email": state.get("pending_email"),
         "instructions": state["instructions"],
         "comparison_feedback": state["comparison_issues"],
     }, ensure_ascii=False))]
@@ -253,15 +263,26 @@ def _specialist_result(result: dict, name: str) -> SpecialistResult:
             )
         )
     if name == "email":
+        drafted = next((r for r in outputs if r.tool_name == "draft_email"
+                        and r.status == "success" and isinstance(r.output, dict)
+                        and r.output.get("status") == "draft"), None)
+        draft_error = next((r.output for r in outputs if r.tool_name == "draft_email" and r.status == "error"), None)
         rejected = any(r.tool_name == "send_email" and isinstance(r.output, dict)
                        and r.output.get("status") == "rejected" for r in outputs)
         sent = next((r for r in outputs if r.tool_name == "send_email"
                      and r.status == "success" and isinstance(r.output, dict)
                      and r.output.get("status") == "sent" and r.output.get("message_id")), None)
+        attempted = any(r.tool_name in ("draft_email", "send_email") for r in outputs)
         report = SpecialistReport(
-            status="completed" if sent else "failed",
+            status="completed" if sent or drafted else "failed",
             summary=(f"Email sent successfully. Message ID: {sent.output['message_id']}"
-                     if sent else "The user rejected the email; nothing was sent." if rejected
+                     if sent else "Email draft saved for preview. Nothing was sent. Request edits in chat or use Send." if drafted
+                     else "The user rejected the email; nothing was sent." if rejected
+                     else f"Email draft was not saved: {draft_error}" if draft_error
+                     # No draft or send call at all: not a delivery problem.
+                     else "No email was drafted or sent: required information is missing. "
+                          "Ask the user for the missing detail; do not describe a delivery outcome."
+                     if not attempted
                      else "Email sending is unconfirmed. Do not claim success or resend automatically."),
             question=None,
         )
@@ -311,15 +332,49 @@ def build_graph(
         retry_if_exception_type=(StructuredOutputValidationError,), stop_after_attempt=2
     )
     analysis = analysis_agent(
-        model, tools=None if tools is None else [t for t in tools if t.name != "send_email"]
+        model, tools=None if tools is None else [t for t in tools if t.name not in ("send_email", "draft_email")]
     )
     email = email_agent(
-        model, tools=None if tools is None else [t for t in tools if t.name == "send_email"],
+        model, tools=None if tools is None else [t for t in tools if t.name in ("send_email", "draft_email")],
         translator=translator,
     )
 
+    def saved_email_update(kind, draft, state, config, languages):
+        """Send or discard the saved draft by code, whether a button or a message asked.
+
+        languages must travel with the update; the later reply step reads them from state.
+        """
+        logger.info("saved email | %s %s v%s", kind, draft["id"], draft["version"])
+        if kind == "discard":
+            text = translator.translate(("Email draft discarded. Nothing was sent. Remaining steps of its request were cancelled."
+                                         if state.get("email_continuation") else "Email draft discarded. Nothing was sent."),
+                                        state.get("response_language") or "Arabic", config)
+            return {**languages, "pending_email": None, "email_action": None,
+                    "email_continuation": None, "phase": "intake",
+                    "messages": [AIMessage(content=text)]}
+        return {
+            **languages,
+            "phase": "resume", "plan_id": f"plan-{uuid4().hex[:8]}",
+            # The specialist sends this exact version; the model never rebuilds the content.
+            "email_action": {"action": "send", "draft_id": draft["id"], "version": draft["version"]},
+            "task": {"request": "Send the saved email draft.", "context": "",
+                     "email_requested": True, "recipient_email": draft["recipient_email"],
+                     "proposal_id": None},
+            "instructions": [{"id": "s1", "instruction": "Send the saved email draft.", "depends_on": []}],
+            "instruction_routes": ["email"], "instruction_idx": 0, "step_results": {},
+            "analysis_result": None, "email_result": None,
+        }
+
     @_node("chatting")
     def chatting_node(state: WorkflowState, config: RunnableConfig):
+        action = state.get("email_action")
+        if action:
+            draft = state.get("pending_email")
+            if not draft or draft.get("status") != "draft" or (action["draft_id"], action["version"]) != (draft["id"], draft["version"]):
+                raise ValueError("This draft is no longer active. Refresh the preview.")
+            return saved_email_update(
+                action["action"], draft, state, config,
+                {key: state.get(key) or "Arabic" for key in ("response_language", "email_language")})
         responding = state.get("phase") == "respond"
         phase = "respond" if responding else "intake"
         languages = {key: state.get(key) for key in ("response_language", "email_language")}
@@ -329,7 +384,8 @@ def build_graph(
             languages = translator.resolve(latest_user.text, languages, config)
             logger.info("translate | lang reply=%s email=%s",
                         languages["response_language"], languages["email_language"])
-            state = {**state, **languages} # type: ignore
+            # State still holds the previous turn's message until this node returns.
+            state = {**state, **languages, "latest_user_message": latest_user.text} # type: ignore
             
         email_outcomes = [
             record["email_outcome"]
@@ -337,6 +393,20 @@ def build_graph(
             if (record := (state.get("step_results") or {}).get(step["id"]))
             and "email_outcome" in record
         ]
+        if responding and email_outcomes and all(o["status"] == "draft" for o in email_outcomes):
+            # A saved draft is confirmed by code: the model restated edits as suggestions.
+            draft = email_outcomes[-1]
+            reply = (f"The email draft to {draft['recipient_email']} was updated (version {draft['version']})."
+                     if draft["version"] > 1 else
+                     f"The email draft to {draft['recipient_email']} is ready.")
+            reply += (" Nothing has been sent. Review it in the preview, ask here for more changes, "
+                      "or press Send.")
+            if state.get("email_continuation"):
+                reply += " The remaining steps of your request will run after it is sent."
+            logger.info("chatting | final respond | %s", preview(reply))
+            reply = translator.translate(reply, state["response_language"], config)
+            return {**languages, "messages": [AIMessage(content=reply)], "phase": "intake",
+                    "task": None, "specialist_instruction": None}
         if responding and email_outcomes:
             # After email, chatting only confirms delivery; without the analysis it can't repeat it.
             # The latest user message is kept so the reply follows the user's language.
@@ -358,7 +428,7 @@ def build_graph(
                 decision = (
                     ChatDecision(
                         needs_work=False, reply=ChatReply.model_validate(output).reply, task=None,
-                        resume_plan_id=None, replace_blocked_plan=False,
+                        resume_plan_id=None, replace_blocked_plan=False, saved_email_action=None,
                     )
                     if responding else ChatDecision.model_validate(output)
                 )
@@ -389,6 +459,29 @@ def build_graph(
                 else:
                     raise
 
+        if not responding and decision.saved_email_action:
+            draft = state.get("pending_email") or {}
+            if draft.get("status") == "draft":
+                return saved_email_update(decision.saved_email_action, draft, state, config,
+                                          languages)
+            # Nothing to act on: let the normal reply path answer instead of failing.
+            logger.warning("Ignoring saved_email_action %r: no open draft",
+                           decision.saved_email_action)
+            decision = decision.model_copy(update={"saved_email_action": None})
+
+        # Checked before the number guard, so a repeated draft is delegated as an email edit.
+        draft = state.get("pending_email") or {}
+        if not responding and not decision.needs_work and draft.get("status") == "draft":
+            # Only the email agent edits a draft; a reply repeating its text is an edit done in chat.
+            lines = {line.strip() for line in draft["content"].splitlines() if len(line.strip()) >= 10}
+            shared = sum(line in (decision.reply or "") for line in lines)
+            if lines and shared >= min(3, len(lines)):
+                logger.warning("Direct reply repeats %d draft lines; delegating as an edit", shared)
+                decision = ChatDecision(needs_work=True, reply=None, task={
+                    "request": latest_user.text, "context": "", "email_requested": True,
+                    "recipient_email": draft["recipient_email"], "proposal_id": None,
+                }, resume_plan_id=None, replace_blocked_plan=False, saved_email_action=None)
+
         if not responding and not decision.needs_work:
             # A direct reply may only restate numbers and IDs stated in earlier results.
             prior = "\n".join([m.text for m in state["messages"] if m.type == "ai"]
@@ -398,7 +491,7 @@ def build_graph(
                 decision = ChatDecision(needs_work=True, reply=None, task={
                     "request": latest_user.text, "context": "", "email_requested": False,
                     "recipient_email": None, "proposal_id": None,
-                }, resume_plan_id=None, replace_blocked_plan=False)
+                }, resume_plan_id=None, replace_blocked_plan=False, saved_email_action=None)
 
         blocked = None if responding else state.get("blocked_plan")
         if not responding and decision.resume_plan_id and not (
@@ -567,6 +660,9 @@ def build_graph(
                             preview(step["instruction"], 60))
         if index:
             previous = state["step_results"][steps[index - 1]["id"]]
+            if previous.get("email_outcome", {}).get("status") == "draft" and state.get("email_continuation"):
+                return {"instruction_routes": routes, "next_step": "chatting", "phase": "respond",
+                        "specialist_instruction": "The email draft is ready for edits or Send. Later steps wait until it is sent."}
             if previous["status"] != "completed":
                 update = {"instruction_routes": routes, "next_step": "chatting",
                           "phase": "respond", "specialist_instruction": previous["summary"]}
@@ -593,9 +689,10 @@ def build_graph(
         if next_step == "email":
             if not task["email_requested"]:
                 question = "Email was not authorized; no email was sent."
-            elif not task["recipient_email"]:
+            elif not task["recipient_email"] and not (state.get("pending_email") or {}).get("status") == "draft":
                 question = "Ask for the recipient email address."
-            elif not steps[index]["depends_on"] or _unresolved_sources(state, steps[index]):
+            elif ((not steps[index]["depends_on"] or _unresolved_sources(state, steps[index]))
+                  and not (state.get("pending_email") or {}).get("status") == "draft"):
                 question = "Ask which established results should be emailed."
         
         update = {"instruction_routes": routes,
@@ -619,9 +716,20 @@ def build_graph(
         # Fresh child input per task; nested checkpoint resumes continue paused tool execution.
         config = {**config, "configurable": {
             **config.get("configurable", {}), "email_language": state.get("email_language"),
+            "pending_email": state.get("pending_email"),
+            "latest_user_message": state.get("latest_user_message"),
         }}
         step_id = state["instructions"][state["instruction_idx"]]["id"]
-        raw = agent.invoke({"messages": _specialist_messages(state, name)}, config)
+        if name == "email" and (state.get("email_action") or {}).get("action") == "send":
+            draft = state["pending_email"]
+            args = {"draft_id": draft["id"], "version": draft["version"]}
+            output = send_saved_email.invoke(args, config)
+            raw = {"messages": [
+                AIMessage(content="", tool_calls=[{"id": "saved-email-send", "name": "send_email", "args": args}]),
+                ToolMessage(content=output, tool_call_id="saved-email-send", name="send_email"),
+            ]}
+        else:
+            raw = agent.invoke({"messages": _specialist_messages(state, name)}, config)
         result = _specialist_result(raw, name)
         record = result.model_dump(mode="json")
         if name == "email":
@@ -645,12 +753,40 @@ def build_graph(
             emails = sum("email_outcome" in results
                          for results in [*state.get("step_results", {}).values(), record])
             logger.info("%s completed | %d steps, %d email(s)", plan_id, len(steps), emails)
-        return {
+        email_update = {}
+        if name == "email":
+            email_update["email_action"] = None
+            drafted = next((r["output"]["draft"] for r in record["tool_results"]
+                            if r["tool_name"] == "draft_email" and r["status"] == "success"
+                            and isinstance(r["output"], dict) and r["output"].get("status") == "draft"), None)
+            if drafted:
+                email_update["pending_email"] = drafted
+                if not state.get("email_continuation") and state["instruction_idx"] + 1 < len(steps):
+                    email_update["email_continuation"] = {
+                        key: state.get(key) for key in ("plan_id", "instructions", "instruction_routes",
+                                                        "instruction_idx", "step_results", "task")
+                    }
+            elif state.get("pending_email") and outcome.get("status") == "sent":
+                email_update["pending_email"] = {**state["pending_email"], "status": "sent"}
+        update = {
+            **email_update,
             "instruction_idx": state["instruction_idx"] + 1,
             name + "_result": record,
             "step_results": {**(state.get("step_results") or {}), step_id: record},
             "result_history": [*state.get("result_history", []), {"agent": name, **record}],
         }
+
+        continuation = state.get("email_continuation")
+        if name == "email" and outcome.get("status") == "sent" and continuation:
+            original_step = continuation["instructions"][continuation["instruction_idx"]]["id"]
+            record["email_outcome"]["step_id"] = original_step
+            update.update(continuation)
+            update.update(
+                instruction_idx=continuation["instruction_idx"] + 1,
+                step_results={**continuation["step_results"], original_step: record},
+                email_continuation=None,
+            )
+        return update
 
     @_node("analysis")
     def analysis_node(state: WorkflowState, config: RunnableConfig):

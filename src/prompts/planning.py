@@ -91,3 +91,19 @@ analysis: sales, stock, forecasts, coverage, proposals, execution, business foll
 email: composing and sending explicitly requested email from established results.
 Do not rewrite instructions, add tasks, answer business questions, or execute anything.
 """
+
+
+DECOMPOSE_PROMPT += """
+For a request to revise or send pending_email, create one email instruction preserving
+exactly the requested change. The saved draft provides the content; no new analysis is needed.
+A new email request prepares a draft for review. Sending an existing draft is a separate action.
+State the requested change only. Never note missing information inside an instruction
+(no "(name not provided)") and never combine an unfulfilled earlier edit with a send
+request: the specialist asks the user for what it needs.
+"""
+COMPARE_PROMPT += """
+An email revision or send instruction can use pending_email without an analysis dependency.
+Do not require a new analysis for edits to an existing draft.
+Only the current request is in scope. Never report a requirement from an earlier turn that
+the current request does not repeat, even if a previous turn's wish is still unfulfilled.
+"""

@@ -18,7 +18,7 @@ def test_invalid_chat_decisions(values):
         ChatDecision(**values)
 
 
-PLAN = dict(resume_plan_id=None, replace_blocked_plan=False)
+PLAN = dict(resume_plan_id=None, replace_blocked_plan=False, saved_email_action=None)
 
 
 def test_valid_chat_decisions():
@@ -28,7 +28,22 @@ def test_valid_chat_decisions():
     # The graph decides when an empty final reply is allowed.
     assert ChatDecision(needs_work=False,reply=' ',task=None,**PLAN).reply==' '
     assert ChatDecision(needs_work=True,task=TASK,reply=None,resume_plan_id='plan-1',
-                        replace_blocked_plan=False).resume_plan_id=='plan-1'
+                        replace_blocked_plan=False,saved_email_action=None).resume_plan_id=='plan-1'
+    # A saved-email action is a code path, so it carries no task and no reply.
+    assert ChatDecision(needs_work=False,task=None,reply=None,resume_plan_id=None,
+                        replace_blocked_plan=False,saved_email_action='send'
+                        ).saved_email_action=='send'
+
+
+@pytest.mark.parametrize('values', [
+    dict(needs_work=True,task=TASK,reply=None,resume_plan_id=None,
+         replace_blocked_plan=False,saved_email_action='send'),
+    dict(needs_work=False,task=None,reply=None,resume_plan_id='plan-1',
+         replace_blocked_plan=False,saved_email_action='discard'),
+])
+def test_saved_email_action_cannot_delegate(values):
+    with pytest.raises(ValidationError):
+        ChatDecision(**values)
 
 
 @pytest.mark.parametrize('resume,replace,needs_work', [('plan-1',True,True),('plan-1',False,False)])
@@ -80,7 +95,7 @@ def test_agent_factories_own_tools_and_response_schemas(monkeypatch):
     from src.schemas.orchestrator import OrchestratorDecision
     for module, builder, names, schema in [
         (analysis,analysis.analysis_agent,{t.name for t in analysis.ANALYSIS_TOOLS},SpecialistReport),
-        (email,email.email_agent,{'send_email'},SpecialistReport),
+        (email,email.email_agent,{'draft_email', 'send_email'},SpecialistReport),
         (chatting,chatting.chat_agent,set(),ChatDecision),
         (orchestrator,orchestrator.orchestrator_agent,set(),OrchestratorDecision),
     ]:

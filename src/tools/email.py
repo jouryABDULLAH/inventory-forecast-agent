@@ -1,7 +1,9 @@
 """Email delivery tools."""
 
 import json
+from uuid import uuid4
 
+from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import ToolException, tool
 from langgraph.types import interrupt
 from pydantic import ValidationError
@@ -16,7 +18,73 @@ logger = get_logger(__name__)
 
 
 @tool(return_direct=True)
-def send_email(recipient_email: str, subject: str, content: str) -> str:
+def draft_email(
+    recipient_email: str,
+    subject: str,
+    content: str,
+    config: RunnableConfig,
+    draft_id: str | None = None,
+) -> str:
+    """Save an email preview without sending. Pass the active draft_id when revising.
+
+    Supply the full revised subject and Markdown body, preserving established facts.
+    A new draft cannot overwrite an active draft; ask the user to discard it first.
+    """
+    current = config.get("configurable", {}).get("pending_email")
+    if current and current.get("status") == "draft":
+        if draft_id != current["id"]:
+            raise ToolException(
+                "An email draft is already open. Revise it by ID or ask the user to discard it."
+            )
+    elif draft_id:
+        raise ToolException("That draft is no longer active. Nothing was changed.")
+    try:
+        fields = EmailDraft(recipient_email=recipient_email, subject=subject, content=content)
+    except ValueError as exc:
+        raise ToolException(str(exc)) from exc
+    return json.dumps(
+        {
+            "status": "draft",
+            "draft": {
+                "id": current["id"] if draft_id else f"E-{uuid4().hex[:10]}",
+                "version": current["version"] + 1 if draft_id else 1,
+                "status": "draft",
+                **fields.model_dump(),
+            },
+        },
+        ensure_ascii=False,
+    )
+
+
+@tool("send_email", return_direct=True)
+def send_saved_email(draft_id: str, version: int, config: RunnableConfig) -> str:
+    """Request approval to send the current saved email, unchanged.
+
+    Only for an explicit request to send an existing draft. Use its exact ID/version.
+    For a new email or requested edits use draft_email instead.
+    """
+    draft = config.get("configurable", {}).get("pending_email")
+    if (
+        not draft
+        or draft.get("status") != "draft"
+        or (draft["id"], draft["version"]) != (draft_id, version)
+    ):
+        raise ToolException("No matching active email draft. Nothing was sent.")
+    fields = {key: draft[key] for key in ("recipient_email", "subject", "content")}
+    return send_email.func(
+        **fields,
+        config={
+            **config,
+            "configurable": {
+                **config.get("configurable", {}),
+                "saved_email": draft,
+            },
+        },
+    )
+
+
+@tool(return_direct=True)
+def send_email(recipient_email: str, subject: str, content: str, config: RunnableConfig) -> str:
     """Email a result to the specified recipients when requested by the user.
 
     Supply one user-provided recipient, a subject, and a Markdown conversation
@@ -29,20 +97,43 @@ def send_email(recipient_email: str, subject: str, content: str) -> str:
     if first_request(f"email:{recipient_email}:{subject}"):
         logger.warning("approval waiting | email → %s", short_id(recipient_email))
     # The interrupt must propagate to LangGraph; only sending errors are caught below.
-    response = interrupt({
-        "kind": "email",
-        "message": "راجع البريد وعدّل المستلم أو العنوان أو المحتوى قبل الموافقة على الإرسال.",
-        "email": {"recipient_email": recipient_email, "subject": subject, "content": content},
-    })
+    saved = config.get("configurable", {}).get("saved_email")
+    response = interrupt(
+        {
+            "kind": "email",
+            "message": (
+                "راجع مسودة البريد المحفوظة قبل الموافقة على الإرسال. "
+                "للتعديل، ارفض ثم اطلب التغيير في المحادثة."
+                if saved
+                else "راجع البريد وعدّل المستلم أو العنوان أو المحتوى قبل الموافقة على الإرسال."
+            ),
+            "email": {"recipient_email": recipient_email, "subject": subject, "content": content},
+            **(
+                {"draft_id": saved["id"], "version": saved["version"], "read_only": True}
+                if saved
+                else {}
+            ),
+        }
+    )
     decision = response.get("decision") if isinstance(response, dict) else response
     decided(f"email:{recipient_email}:{subject}")
     logger.info("approval %s | email → %s", decision, short_id(recipient_email))
     if isinstance(response, dict) and response.get("decision") == "rejected":
-        return json.dumps({"status": "rejected", "message": "Email rejected by user; nothing sent."})
+        return json.dumps(
+            {"status": "rejected", "message": "Email rejected by user; nothing sent."}
+        )
     if not isinstance(response, dict) or response.get("decision") != "approved":
         raise ToolException("Email was not approved; nothing sent.")
     try:
-        draft = EmailDraft.model_validate(response.get("email"))
+        fields = {"recipient_email": recipient_email, "subject": subject, "content": content}
+        if saved and (response.get("draft_id"), response.get("version")) != (
+            saved["id"],
+            saved["version"],
+        ):
+            raise ToolException("This approval does not match the saved draft version.")
+        if saved and response.get("email", fields) != fields:
+            raise ToolException("Revise the saved draft in chat before requesting approval.")
+        draft = EmailDraft.model_validate(fields if saved else response.get("email"))
         report_progress("جارٍ تجهيز البريد وإرساله…")
         result = gmail.send_email(**draft.model_dump())
         result["subject"] = draft.subject

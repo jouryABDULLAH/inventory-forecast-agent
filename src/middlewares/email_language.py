@@ -11,15 +11,24 @@ class EmailLanguageMiddleware(AgentMiddleware):
         self.translator = translator
 
     def prepare(self, request):
-        if request.tool_call["name"] != "send_email":
+        if request.tool_call["name"] not in ("send_email", "draft_email"):
             return request
+        if request.tool_call["name"] == "send_email" and "draft_id" in request.tool_call["args"]:
+            return request  # Never rewrite an already-previewed saved draft.
         config = request.runtime.config
         language = config.get("configurable", {}).get("email_language")
         if not language:
             raise ToolException("Email language is missing; email was not sent.")
         args = dict(request.tool_call["args"])
+        latest = (config.get("configurable", {}).get("latest_user_message") or "").casefold()
+        # A subject the user dictated for a draft edit is kept exactly as written.
+        keep_subject = (request.tool_call["name"] == "draft_email" and args.get("draft_id")
+                        and args.get("subject", "").strip()
+                        and args["subject"].strip().casefold() in latest)
         try:
             for field in ("subject", "content"):
+                if field == "subject" and keep_subject:
+                    continue
                 if field in args:
                     args[field] = self.translator.translate(
                         args[field], language, config, strict=True

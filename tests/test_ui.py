@@ -394,7 +394,19 @@ def test_tool_progress_streams_through_nested_agent(client, monkeypatch, tool_na
     workflow = [event["data"] for event in events if event["type"] == "workflow"]
     assert [event["node"] for event in workflow if event["status"] == "running"] == [
         "chatting", "decompose", "compare", "route", "analysis", "route"]
-    assert all(set(event) == {"id", "node", "status"} for event in workflow)
+    # Requirement change: finished node events also carry a trace headline, facts and the
+    # state the node wrote; running events stay minimal.
+    assert all(set(event) == {"id", "node", "status"}
+               for event in workflow if event["status"] == "running")
+    finished = [event for event in workflow if event["status"] != "running"]
+    assert all(set(event) == {"id", "node", "status", "headline", "facts", "changes"}
+               for event in finished)
+    decompose = next(event for event in finished if event["node"] == "decompose")
+    assert decompose["headline"] == "1 step"
+    assert decompose["changes"]["instructions"] == ["s1 · Perform analysis work"]
+    analysis = next(event for event in finished if event["node"] == "analysis")
+    assert analysis["changes"]["step_results"] == ["s1 · completed"]
+    assert analysis["headline"] == "completed"
     events = [event for event in events if event["type"] != "workflow"]
     assert [event["type"] for event in events] == ["session", *(["progress"] * count), "result"]
     if count == 8:
@@ -403,6 +415,10 @@ def test_tool_progress_streams_through_nested_agent(client, monkeypatch, tool_na
     else:
         assert events[1]["data"] == "جارٍ جلب بيانات المخزون…"
     assert events[-1]["data"]["reply_html"] == "<p><strong>Proposal ready</strong></p>\n"
+    # The turn's state snapshot is compact and never carries email content or tool outputs.
+    state = events[-1]["data"]["trace_state"]
+    assert state["step_results"] == ["s1 · completed"] and state["pending_email"] == "none"
+    assert "result_history" not in state and "messages" not in state
     assert not ui.SESSIONS[events[0]["data"]["session_id"]]["busy"]
 
 def test_dashboard_analysis_api(client, monkeypatch):
@@ -490,3 +506,67 @@ def test_clarification_is_shown_once_as_chattings_reply(client, monkeypatch):
     monkeypatch.setattr(ui, "get_agent", lambda: graph)
     data = client.post("/api/chat", json={"prompt": "Propose"}).json()
     assert data["reply"] == "How many days should it cover?"
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_saved_email_preview_send_and_stale_actions(client, monkeypatch, stream):
+    from langgraph.checkpoint.memory import InMemorySaver
+    from src.config import Settings
+    from src.graph import build_graph
+    from src.tools.email import draft_email, send_saved_email
+    from workflow_helpers import ScriptedModel, answer, call, intake, steps
+
+    sent = []
+    def deliver(**fields):
+        sent.append(fields)
+        return {"status": "sent", "recipient_email": fields["recipient_email"], "message_id": "m1"}
+    monkeypatch.setattr("src.tools.email.gmail.send_email", deliver)
+    model = ScriptedModel(responses=[
+        intake(True, "user@example.com"),
+        call("Instructions", instructions=steps("Email the result", depends={1: ["R1"]})),
+        call("InstructionReview", issues=[]), call("InstructionRoutes", next_steps=["email"]),
+        call("draft_email", recipient_email="user@example.com", subject="Summary", content="**52 units**"),
+        answer("Draft ready"), answer("Email sent"),
+    ])
+    graph = build_graph(model=model, tools=[draft_email, send_saved_email],
+                        settings=Settings(_env_file=None), checkpointer=InMemorySaver())
+    monkeypatch.setattr(ui, "get_agent", lambda: graph)
+    session = "email-draft-api"
+    ui.SESSIONS[session] = {"busy": False}
+    graph.update_state({"configurable": {"thread_id": session}}, {"result_history": [{
+        "agent": "analysis", "status": "completed", "summary": "52 units",
+        "question": None, "tool_results": []}]})
+
+    def request(body):
+        response = client.post("/api/chat", json={"session_id": session, "stream": stream, **body})
+        assert response.status_code == 200, response.text
+        if stream:
+            events = [json.loads(line) for line in response.text.splitlines()]
+            assert not any(e['type'] == 'error' for e in events), events
+            return next(e['data'] for e in events if e['type'] == 'result')
+        return response.json()
+
+    preview = request({"prompt": "Email the result to user@example.com"})
+    draft = preview['pending_email']
+    assert '<strong>52 units</strong>' in preview['email_content_html']
+    assert 'interrupt' not in preview and sent == []
+    action = {"action": "send", "draft_id": draft['id'], "version": draft['version']}
+    assert client.post('/api/chat', json={"session_id": session,
+        "email_action": {**action, "version": 999}}).status_code == 409
+    review = request({"email_action": action})
+    assert review['interrupt']['read_only'] is True and sent == []
+    approval = {"decision": "approved", "interrupt_id": review['interrupt_id'],
+                "email": review['interrupt']['email']}
+    assert client.post('/api/chat', json={"session_id": session, **approval,
+        "email": {**approval['email'], "content": "Changed after preview"}}).status_code == 409
+    result = request(approval)
+    assert result['pending_email'] is None
+    assert sent == [approval['email']]
+    assert client.post('/api/chat', json={"session_id": session, "email_action": action}).status_code == 409
+
+
+def test_draft_action_requires_existing_session(client):
+    action = {"action": "send", "draft_id": "E-x", "version": 1}
+    assert client.post('/api/chat', json={"email_action": action}).status_code == 422
+    session = client.post('/api/chat', json={"prompt": "Hello"}).json()['session_id']
+    assert client.post('/api/chat', json={"session_id": session, "email_action": action}).status_code == 409

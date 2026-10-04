@@ -32,7 +32,7 @@ def call(name, **args):
 
 
 def intake(email_requested=False, recipient_email=None, proposal_id=None,
-           resume_plan_id=None, replace_blocked_plan=False):
+           resume_plan_id=None, replace_blocked_plan=False, saved_email_action=None):
     return call(
         "ChatDecision",
         needs_work=True,
@@ -46,6 +46,7 @@ def intake(email_requested=False, recipient_email=None, proposal_id=None,
         ),
         resume_plan_id=resume_plan_id,
         replace_blocked_plan=replace_blocked_plan,
+        saved_email_action=saved_email_action,
     )
 
 
@@ -59,7 +60,7 @@ def report(summary="Done", status="completed", question=None):
 
 def reply(text="Done"):
     return call("ChatDecision", needs_work=False, reply=text, task=None,
-                resume_plan_id=None, replace_blocked_plan=False)
+                resume_plan_id=None, replace_blocked_plan=False, saved_email_action=None)
 
 
 def answer(text="Done"):

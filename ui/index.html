@@ -47,7 +47,6 @@
   .proposal-detail-panel summary {cursor:pointer; font-size:13px; padding:8px 0;}
   .proposal-detail-panel .empty-lines {padding:14px; margin:0; color:#536b76; font-size:13px;}
   .tabs {overflow-x: auto;}
-  .workflow-view {margin:0 0 16px; padding:8px 10px; background:#fff; border:1px solid #27404b20; border-radius:10px;}
   #activity-toggle {position:fixed; right:14px; bottom:14px; z-index:31; background:white; font-size:12px; box-shadow:0 3px 14px #27404b14;}
   #activity-sidebar {position:fixed; inset:0 0 0 auto; width:var(--activity-width, 340px); max-width:95vw; z-index:30; padding:18px 14px 65px; background:#f5f8fa; border-left:1px solid #27404b26; overflow-y:auto; box-shadow:-6px 0 24px #27404b0a;}
   #activity-resize {position:fixed; top:0; bottom:0; right:calc(var(--activity-width, 340px) - 8px); width:8px; cursor:ew-resize; touch-action:none; z-index:32;}
@@ -63,18 +62,53 @@
   .log-entry[data-level="WARNING"] {color:#986915;}
   .log-entry[data-level="ERROR"], .log-entry[data-level="CRITICAL"] {color:#ad3935;}
   @media (min-width:1100px) {body.activity-open {padding-right:var(--activity-width, 340px);} body.activity-open .composer {right:var(--activity-width, 340px);}}
-  .workflow-view summary {cursor:pointer; font-size:11px; font-weight:500;}
-  .workflow-view p {display:none;}
-  #workflow-status {font-size:10px; font-weight:400; color:#536b76; margin-left:6px;}
-  #workflow-track {display:flex; align-items:center; gap:4px; overflow-x:auto; padding:7px 0 3px; scrollbar-width:thin;}
-  .workflow-node {flex:0 0 auto; min-width:64px; max-width:145px; border:1px solid #9caeb655; border-radius:6px; padding:4px 6px; background:white;}
-  .workflow-node strong, .workflow-node small {display:block; font-size:10px; font-weight:500;}
-  .workflow-node small {font-size:9px; font-weight:400; margin-top:1px;}
-  .workflow-node[data-status="running"] {border-color:#1673a1; background:#e9f5ff;}
-  .workflow-node[data-status="finished"] {border-color:#4b8b73; background:#eff8f3;}
-  .workflow-node[data-status="paused"], .workflow-node[data-status="needs_input"] {border-color:#b98728; background:#fff7e5;}
-  .workflow-node[data-status="failed"], .workflow-node[data-status="unknown"] {border-color:#b95c53; background:#fff1ef;}
-  .workflow-arrow {color:#647e8980; flex:0 0 auto; font-size:11px;}
+  .trace-view {margin:0 0 16px;}
+  #trace-status {font-size:11px; font-weight:400; color:#536b76; margin-left:6px;}
+  .trace-controls {display:flex; gap:6px; margin:10px 0;}
+  .trace-controls button {font:inherit; font-size:11px; padding:4px 8px; border:1px solid #27404b33; border-radius:6px; background:white; color:inherit; cursor:pointer;}
+  .trace-empty, .trace-quiet {font-size:12px; color:#536b76; margin:6px 0;}
+  #trace-turns, .trace-nodes, .trace-list {list-style:none; margin:0; padding:0;}
+  .trace-turn {margin-bottom:10px; background:white; border:1px solid #27404b1f; border-left:3px solid #9caeb6; border-radius:10px; overflow:hidden;}
+  .trace-turn > details > summary {display:flex; align-items:baseline; gap:8px; padding:9px 11px; font-size:12px; list-style:none;}
+  .trace-turn > details > summary::-webkit-details-marker {display:none;}
+  .trace-turn > details > summary::before {content:'▸'; color:#7b929c; transition:transform .15s;}
+  .trace-turn > details[open] > summary::before {transform:rotate(90deg);}
+  .turn-index {font-weight:700; white-space:nowrap;}
+  .turn-label {flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:500;}
+  .turn-meta {font-size:10px; color:#6a808a; white-space:nowrap; font-weight:400;}
+  .trace-nodes {position:relative; padding:2px 11px 8px 26px;}
+  .trace-nodes::before {content:''; position:absolute; left:16px; top:8px; bottom:14px; width:1px; background:#27404b22;}
+  .trace-node {position:relative; margin:2px 0;}
+  .trace-node summary {display:flex; align-items:baseline; gap:8px; padding:5px 6px; border-radius:6px; font-size:12px; list-style:none; cursor:pointer;}
+  .trace-node summary::-webkit-details-marker {display:none;}
+  .trace-node summary:hover {background:#27404b08;}
+  .node-dot {position:absolute; left:-14px; top:10px; width:9px; height:9px; border-radius:50%; background:#9caeb6; box-shadow:0 0 0 3px white;}
+  .node-name {font-weight:600; min-width:68px; font-family:ui-monospace,monospace; font-size:11px;}
+  .node-headline {flex:1; min-width:0; color:#33505c; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+  .trace-node details[open] .node-headline {white-space:normal;}
+  .node-time {font-size:10px; color:#7b929c; white-space:nowrap;}
+  .node-body {margin:2px 0 8px 6px; padding:8px 10px; background:#f7fafb; border:1px solid #27404b14; border-radius:8px; font-size:11px;}
+  .node-body h4 {margin:10px 0 4px; font-size:10px; text-transform:uppercase; letter-spacing:.05em; color:#6a808a;}
+  .node-facts, .node-state {display:grid; grid-template-columns:minmax(70px, max-content) 1fr; gap:4px 10px; margin:0;}
+  .node-facts dt, .node-state dt {color:#6a808a; font-weight:500;}
+  .node-facts dd, .node-state dd {margin:0; min-width:0; overflow-wrap:anywhere;}
+  .trace-list li {padding:1px 0;}
+  .trace-list li + li {border-top:1px dashed #27404b14;}
+  .trace-was {color:#94a6ad; font-size:10px; text-decoration:line-through; margin-top:2px;}
+  .trace-state {margin:0 11px 10px; border-top:1px solid #27404b14; padding-top:8px;}
+  .trace-state > summary {font-size:11px; font-weight:600; cursor:pointer;}
+  .trace-changed {font-weight:400; color:#6a808a;}
+  .trace-state .node-state {margin-top:8px; font-size:11px;}
+  .node-state .changed {background:#fff6dc; border-radius:3px;}
+  .trace-turn[data-status="running"] {border-left-color:#1673a1;}
+  .trace-turn[data-status="finished"] {border-left-color:#4b8b73;}
+  .trace-turn[data-status="paused"] {border-left-color:#b98728;}
+  .trace-turn[data-status="unknown"] {border-left-color:#b95c53;}
+  .trace-node[data-status="running"] .node-dot {background:#1673a1; animation:trace-pulse 1.2s ease-in-out infinite;}
+  .trace-node[data-status="finished"] .node-dot {background:#4b8b73;}
+  .trace-node[data-status="paused"] .node-dot, .trace-node[data-status="needs_input"] .node-dot {background:#b98728;}
+  .trace-node[data-status="failed"] .node-dot, .trace-node[data-status="unknown"] .node-dot {background:#b95c53;}
+  @keyframes trace-pulse {50% {box-shadow:0 0 0 3px white, 0 0 0 6px #1673a133;}}
   .message-heading {display: flex; align-items: center; justify-content: space-between; gap: 20px; margin-bottom: 8px;}
   .message-heading small {margin: 0;}
   .copy {opacity: 0; border: 1px solid currentColor; border-radius: 6px; background: transparent; color: inherit; font-size: 12px; padding: 2px 8px;}
@@ -188,6 +222,29 @@
   .calculation-help h4 {margin:16px 0 4px;}
   .calculation-help p {margin:4px 0 8px; font-size:14px;}
   .calculation-help [lang="en"] {text-align:left; color:var(--muted); padding-bottom:12px; border-bottom:1px solid var(--line);}
+  #email-preview {position:fixed; top:190px; right:18px; width:var(--email-width, 350px); max-height:calc(100vh - 220px); overflow:auto; z-index:20; background:#fff; border:1px solid #27404b33; border-radius:14px; box-shadow:0 8px 28px #27404b12; padding:14px; font-size:14px;}
+  #email-preview:not([open]) {width:170px;}
+  #email-preview summary {cursor:pointer; font-weight:600;}
+  #email-preview .email-meta {overflow-wrap:anywhere; margin:12px 0;}
+  #email-preview-body {overflow:auto; overflow-wrap:anywhere; border-top:1px solid #27404b22; padding-top:12px;}
+  #email-preview-body table {border-collapse:collapse; font-size:12px;}
+  #email-preview-body td, #email-preview-body th {padding:5px; border:1px solid #27404b22;}
+  .email-preview-actions {display:flex; gap:8px; margin-top:14px;}
+  #email-resize {display:none; position:fixed; top:190px; right:calc(18px + var(--email-width, 350px) - 4px); width:8px; border-radius:4px; cursor:ew-resize; touch-action:none; z-index:21;}
+  #email-resize:hover, #email-resize:focus-visible {background:#27404b33; outline:none;}
+  body.email-resizing, body.email-resizing * {cursor:ew-resize !important; user-select:none !important;}
+  @media (min-width:1100px) {
+    body.email-open #chat-panel {margin-right:calc(var(--email-width, 350px) + 30px);}
+    body.email-open .composer {right:calc(var(--email-width, 350px) + 30px);}
+    body.email-collapsed #chat-panel {margin-right:200px;}
+    body.email-collapsed .composer {right:200px;}
+    body.email-open:not(.email-collapsed) #email-resize {display:block;}
+    body.activity-open #email-preview {right:calc(var(--activity-width, 340px) + 18px);}
+    body.activity-open #email-resize {right:calc(var(--activity-width, 340px) + 18px + var(--email-width, 350px) - 4px);}
+    body.activity-open.email-open .composer {right:calc(var(--activity-width, 340px) + var(--email-width, 350px) + 30px);}
+    body.activity-open.email-collapsed .composer {right:calc(var(--activity-width, 340px) + 200px);}
+  }
+  @media (max-width:1099px) {#email-preview {top:auto; bottom:150px; right:12px; width:min(350px, calc(100vw - 24px)); max-height:50vh;}}
 </style>
 </head>
 <body>
@@ -210,6 +267,18 @@
 </nav>
 </div>
 <div id="chat-panel" role="tabpanel" aria-labelledby="chat-tab">
+<details id="email-preview" hidden open aria-label="Email draft preview">
+  <summary>Email draft <span id="email-version"></span></summary>
+  <div class="email-meta"><strong>To:</strong> <span id="email-recipient" dir="auto"></span></div>
+  <div class="email-meta"><strong>Subject:</strong> <span id="email-subject" dir="auto"></span></div>
+  <div id="email-preview-body" dir="auto"></div>
+  <p>Edit this draft by asking in chat. Nothing has been sent.</p>
+  <div class="email-preview-actions">
+    <button id="email-send" type="button" class="outline">Send</button>
+    <button id="email-discard" type="button" class="outline">Discard</button>
+  </div>
+</details>
+<div id="email-resize" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize email draft" aria-controls="email-preview" title="Drag to resize, or use left and right arrow keys"></div>
 <main>
   <section id="messages" role="log" aria-label="Conversation" aria-live="polite"></section>
 </main>
@@ -282,7 +351,7 @@
 <section id="transfers-panel" role="tabpanel" aria-labelledby="transfers-tab" hidden><h2>Transfers</h2><p id="transfers-status" role="status"></p><div class="dashboard-table" id="saved-transfers"></div></section>
 <script>
 const $ = id => document.getElementById(id);
-let session = null, busy = false;
+let session = null, busy = false, emailDraft = null;
 const tabs = ['chat', 'dashboard', 'inventory', 'orders', 'transfers', 'proposals'];
 function selectTab(name, proposalId = null) {
   for (const tab of tabs) {
@@ -452,16 +521,18 @@ function message(role, text, html = null, existing = null) {
 }
 function pending(value) {
   busy = value;
-  document.querySelectorAll('#reset, .send, #prompt').forEach(el => el.disabled = value);
+  document.querySelectorAll('#reset, .send, #prompt, #email-send, #email-discard').forEach(el => el.disabled = value);
 }
 async function request(body) {
   body = {...body, stream: !body.reset};
-  if (body.stream) window.workflowView.begin(Boolean(body.decision));
+  if (body.stream) window.traceView.begin(
+    body.prompt ?? (body.email_action ? `Email draft · ${body.email_action.action}`
+      : `Approval · ${body.decision?.decision ?? body.decision}`));
   let response;
   try {response = await fetch('/api/chat', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});}
-  catch (error) {if (body.stream) window.workflowView.lost(); throw error;}
+  catch (error) {if (body.stream) window.traceView.lost(); throw error;}
   if (!response.ok) {
-    if (body.stream) window.workflowView.lost();
+    if (body.stream) window.traceView.lost();
     const data = await response.json();
     const error = new Error(typeof data.detail === 'string' ? data.detail : 'Please check your message and try again.');
     error.status = response.status;
@@ -479,7 +550,7 @@ async function request(body) {
         if (!line.trim()) continue;
         const event = JSON.parse(line);
         if (event.type === 'session') session = event.data.session_id;
-        if (event.type === 'workflow') window.workflowView.event(event.data);
+        if (event.type === 'workflow') window.traceView.event(event.data);
         if (event.type === 'error') throw new Error(event.data);
         if (event.type === 'result') result = event.data;
         if (event.type === 'progress') {
@@ -502,19 +573,101 @@ async function request(body) {
       if (done) break;
     }
     if (!result) throw new Error('The response was interrupted. Check server logs before retrying.');
-    window.workflowView.end(Boolean(result.interrupt));
+    window.traceView.end(Boolean(result.interrupt), result.trace_state);
     if (summary) {
       current.remove(); progress.hidden = false; summary.textContent = `View ${list.children.length} progress updates`;
       result.messageElement = assistant;
     }
     return result;
   } catch (error) {
-    window.workflowView.lost();
+    window.traceView.lost();
     if (summary) {current.remove(); progress.hidden = false; summary.textContent = 'Stopped before completion — view steps';}
     throw error;
   } finally {await reader.cancel(); reader.releaseLock();}
 }
+function showEmailDraft(data) {
+  emailDraft = data.pending_email ?? null;
+  const panel = $('email-preview');
+  panel.hidden = !emailDraft;
+  document.body.classList.toggle('email-open', Boolean(emailDraft));
+  document.body.classList.toggle('email-collapsed', Boolean(emailDraft) && !panel.open);
+  if (!emailDraft) return;
+  $('email-version').textContent = `v${emailDraft.version}`;
+  $('email-recipient').textContent = emailDraft.recipient_email;
+  $('email-subject').textContent = emailDraft.subject;
+  // Server-rendered Markdown escapes HTML; never insert model HTML directly.
+  $('email-preview-body').innerHTML = data.email_content_html ?? '';
+}
+$('email-preview').ontoggle = () => {
+  document.body.classList.toggle('email-collapsed', Boolean(emailDraft) && !$('email-preview').open);
+};
+// Drag the panel's left edge to resize it, as with the activity sidebar.
+const emailResize = $('email-resize');
+let emailWidth = 350, emailPointer = null;
+try {
+  const saved = Number(localStorage.getItem('inventory-email-width'));
+  if (Number.isFinite(saved) && saved > 0) emailWidth = saved;
+} catch (_) { /* Browser storage is optional. */ }
+function emailBounds() {
+  const activity = document.body.classList.contains('activity-open')
+    ? parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--activity-width')) || 340 : 0;
+  // Leave the chat at least 480px.
+  return {min: 280, max: Math.max(280, Math.floor(Math.min(900, innerWidth - activity - 480)))};
+}
+function setEmailWidth(value, remember = false) {
+  const {min, max} = emailBounds();
+  const width = Math.round(Math.max(min, Math.min(max, value)));
+  document.documentElement.style.setProperty('--email-width', `${width}px`);
+  emailResize.setAttribute('aria-valuemin', min);
+  emailResize.setAttribute('aria-valuemax', max);
+  emailResize.setAttribute('aria-valuenow', width);
+  emailResize.setAttribute('aria-valuetext', `${width} pixels`);
+  if (remember) {
+    emailWidth = width;
+    try {localStorage.setItem('inventory-email-width', String(width));} catch (_) {}
+  }
+}
+setEmailWidth(emailWidth);
+window.addEventListener('resize', () => setEmailWidth(emailWidth));
+// Re-clamp when the activity sidebar opens or closes.
+new MutationObserver(() => setEmailWidth(emailWidth))
+  .observe(document.body, {attributes: true, attributeFilter: ['class']});
+// The handle spans the panel's current height.
+new ResizeObserver(() => {emailResize.style.height = `${$('email-preview').offsetHeight}px`;})
+  .observe($('email-preview'));
+emailResize.onpointerdown = event => {
+  if (event.button !== 0) return;
+  event.preventDefault(); emailPointer = event.pointerId;
+  emailResize.setPointerCapture(emailPointer);
+  document.body.classList.add('email-resizing');
+};
+emailResize.onpointermove = event => {
+  if (event.pointerId === emailPointer)
+    setEmailWidth($('email-preview').getBoundingClientRect().right - event.clientX, true);
+};
+emailResize.onpointerup = emailResize.onpointercancel = emailResize.onlostpointercapture = () => {
+  emailPointer = null; document.body.classList.remove('email-resizing');
+};
+emailResize.onkeydown = event => {
+  const {min, max} = emailBounds(), current = Number(emailResize.getAttribute('aria-valuenow'));
+  const values = {ArrowLeft: current + 20, ArrowRight: current - 20, Home: min, End: max};
+  if (!(event.key in values)) return;
+  event.preventDefault(); setEmailWidth(values[event.key], true);
+};
+async function emailAction(action) {
+  if (busy || !emailDraft) return;
+  pending(true);
+  try {
+    handle(await request({session_id: session, email_action: {
+      action, draft_id: emailDraft.id, version: emailDraft.version
+    }}));
+  } catch (error) {$('status').textContent = error.message;}
+  finally {unlock();}
+}
+$('email-send').onclick = () => emailAction('send');
+$('email-discard').onclick = () => emailAction('discard');
 function handle(data) {
+  showEmailDraft(data);
   session = data.session_id; $('status').textContent = '';
   const active = tabs.find(name => name !== 'chat' && !$(name + '-panel').hidden); if (active) selectTab(active);
   if (!data.interrupt) {
@@ -551,6 +704,7 @@ function handle(data) {
       const field = document.createElement(key === 'content' ? 'textarea' : 'input');
       label.textContent = title; label.style.display = 'block';
       field.value = data.interrupt.email[key]; field.required = true; field.dir = 'auto';
+      field.readOnly = Boolean(data.interrupt.read_only);
       field.style.cssText = 'display:block;width:100%;box-sizing:border-box;margin:8px 0 16px;padding:10px';
       if (key === 'recipient_email') field.type = 'email';
       if (key === 'content') field.rows = 16;
@@ -584,7 +738,7 @@ function handle(data) {
       catch (error) {
         $('status').textContent = error.message; button.disabled = false; button.textContent = 'إعادة المحاولة: ' + labels[decision];
         if (error.status === 422) {
-          Object.values(emailFields).forEach(field => field.readOnly = false);
+          Object.values(emailFields).forEach(field => field.readOnly = Boolean(data.interrupt.read_only));
           actions.querySelectorAll('button').forEach(el => el.disabled = false);
         }
       }
@@ -616,7 +770,7 @@ $('reset').onclick = async () => {
   pending(true);
   try {
     await request({reset: true, session_id: session}); session = null;
-    window.workflowView.reset();
+    window.traceView.reset(); showEmailDraft({});
     $('messages').replaceChildren(); $('prompt').value = ''; $('status').textContent = '';
   } catch (error) {$('status').textContent = error.message;}
   finally {unlock();}
@@ -626,10 +780,14 @@ $('reset').onclick = async () => {
 <aside id="activity-sidebar" aria-label="Workflow and server logs" hidden>
   <div id="activity-resize" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize activity sidebar" aria-controls="activity-sidebar" title="Drag to resize, or use left and right arrow keys"></div>
   <h2>Activity</h2>
-  <details class="workflow-view" id="workflow-view" open>
-    <summary>Workflow <span id="workflow-status" role="status" aria-live="polite">No activity yet</span></summary>
-    <p>Actual top-level node visits, in execution order. Finished means the node returned, not that an action succeeded.</p>
-    <div id="workflow-track" role="group" aria-label="Observed graph execution"></div>
+  <details class="trace-view" id="trace-view" open>
+    <summary>Trace <span id="trace-status" role="status" aria-live="polite">No activity yet</span></summary>
+    <div class="trace-controls">
+      <button type="button" id="trace-expand">Expand all</button>
+      <button type="button" id="trace-collapse">Collapse all</button>
+    </div>
+    <p class="trace-empty" id="trace-empty">This chat's turns appear here: each step the agent ran, what it decided, and the state it wrote.</p>
+    <ol id="trace-turns" aria-label="Conversation trace"></ol>
   </details>
   <details id="logs-view" open>
     <summary>Live logs</summary>

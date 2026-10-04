@@ -2,7 +2,7 @@
 
 from langchain_core.tools import BaseTool
 
-from src.tools.email import send_email
+from src.tools.email import draft_email, send_saved_email
 from src.tools.execution import execute_proposal
 from src.tools.forecasting import forecast_demand
 from src.tools.inventory import calculate_stock_coverage, query_inventory
@@ -37,5 +37,6 @@ def get_tools() -> list[BaseTool]:
         propose_purchase_request, # propose -  workflow
         get_proposal_details,
         execute_proposal,
-        send_email, # execute
+        draft_email,
+        send_saved_email, # execute saved draft after approval
     ]

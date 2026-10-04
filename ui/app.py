@@ -20,8 +20,8 @@ from starlette.concurrency import run_in_threadpool
 
 from src.service import db
 from src.service.data import load_inventory
-from src.schemas.email import EmailDraft
-from ui.workflow import task_event
+from src.schemas.email import EmailAction, EmailDraft
+from ui.workflow import state_view, task_event
 
 logger = logging.getLogger("uvicorn.error")
 SESSIONS = OrderedDict()
@@ -95,19 +95,22 @@ class ChatRequest(BaseModel):
     decision: Literal["approved", "transfers_only", "rejected"] | None = None
     interrupt_id: str | None = None
     email: EmailDraft | None = None
+    email_action: EmailAction | None = None
 
     @model_validator(mode="after")
     def require_prompt(self):
         if self.email is not None and self.decision != "approved":
             raise ValueError("Edited email fields require approval.")
         if (
-            sum((self.reset, self.decision is not None, bool(self.prompt and self.prompt.strip())))
+            sum((self.reset, self.decision is not None, self.email_action is not None, bool(self.prompt and self.prompt.strip())))
             != 1
         ):
-            raise ValueError("Send exactly one of prompt, decision, or reset.")
+            raise ValueError("Send exactly one of prompt, decision, email_action, or reset.")
         if self.decision and (not self.session_id or not self.interrupt_id):
             raise ValueError("A decision requires a session and interrupt ID.")
-        if not self.reset and not self.decision and (not self.prompt or not self.prompt.strip()):
+        if self.email_action and not self.session_id:
+            raise ValueError("An email action requires its existing session.")
+        if not self.reset and not self.decision and not self.email_action and (not self.prompt or not self.prompt.strip()):
             raise ValueError("Enter a non-empty message.")
         return self
 
@@ -122,17 +125,20 @@ def index():
 
 @app.get("/dashboard.js", include_in_schema=False)
 def dashboard_script():
-    return FileResponse(Path(__file__).with_name("dashboard.js"), media_type="text/javascript")
+    return FileResponse(Path(__file__).with_name("dashboard.js"), media_type="text/javascript",
+                        headers={"Cache-Control": "no-store"})
 
 
 @app.get("/workflow.js", include_in_schema=False)
 def workflow_script():
-    return FileResponse(Path(__file__).with_name("workflow.js"), media_type="text/javascript")
+    return FileResponse(Path(__file__).with_name("workflow.js"), media_type="text/javascript",
+                        headers={"Cache-Control": "no-store"})
 
 
 @app.get("/activity.js", include_in_schema=False)
 def activity_script():
-    return FileResponse(Path(__file__).with_name("activity.js"), media_type="text/javascript")
+    return FileResponse(Path(__file__).with_name("activity.js"), media_type="text/javascript",
+                        headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/logs")
@@ -221,12 +227,22 @@ def chat(request: ChatRequest):
                 resume_value = {"decision": request.decision}
                 if request.email is not None:
                     resume_value["email"] = request.email.model_dump()
+                saved = session.get("approval_draft")
+                if saved:
+                    if request.decision == "approved" and request.email.model_dump() != saved["email"]:
+                        raise HTTPException(409, "Draft changed. Revise it in chat before approval.")
+                    resume_value.update(draft_id=saved["draft_id"], version=saved["version"])
             elif request.email is not None:
                 raise HTTPException(422, "This approval is not for an email.")
             if session.get("retry_decision") not in (None, resume_value):
                 raise HTTPException(409, "Retry the original decision or start a new chat.")
         elif session.get("interrupt_id"):
             raise HTTPException(409, "Approve or reject the pending action first.")
+        if request.email_action:
+            draft = session.get("pending_email")
+            action = request.email_action
+            if not draft or draft.get("status") != "draft" or (action.draft_id, action.version) != (draft["id"], draft["version"]):
+                raise HTTPException(409, "This email draft is no longer active. Use the latest preview.")
         session["busy"] = True
         SESSIONS.move_to_end(session_id)
     def events():
@@ -236,6 +252,10 @@ def chat(request: ChatRequest):
                 agent = get_agent()
             ready = perf_counter()
             payload = {"messages": [("user", request.prompt.strip())]} if request.prompt else None
+            if request.email_action:
+                action = request.email_action.model_dump()
+                payload = {"email_action": action, "messages": [("user",
+                    f"{action['action'].capitalize()} saved email {action['draft_id']} version {action['version']}.")]}
             if request.decision:
                 from langgraph.types import Command
 
@@ -263,7 +283,8 @@ def chat(request: ChatRequest):
             if result.get("__interrupt__"):
                 interruption = result["__interrupt__"][0]
                 session.update(interrupt_id=interruption.id, retry_decision=None,
-                               interrupt_kind=interruption.value.get("kind"))
+                               interrupt_kind=interruption.value.get("kind"),
+                               approval_draft=interruption.value if interruption.value.get("draft_id") else None)
                 data = {"session_id": session_id, "interrupt": interruption.value,
                         "interrupt_id": interruption.id}
             else:
@@ -283,6 +304,13 @@ def chat(request: ChatRequest):
                 #     data["analysis_result"] = analysis
                 #     # summary is the full analysis text, including any clarification question.
                 #     data["analysis_html"] = MARKDOWN.render(analysis["summary"])
+            draft = result.get("pending_email")
+            session["pending_email"] = draft
+            data["pending_email"] = draft if draft and draft.get("status") == "draft" else None
+            if data["pending_email"]:
+                data["email_content_html"] = MARKDOWN.render(draft["content"])
+            # Authoritative state after the turn, for the trace view.
+            data["trace_state"] = state_view(result, complete=True)
             yield {"type": "result", "data": data}
         except Exception as exc:
             logger.exception("Chat request failed")

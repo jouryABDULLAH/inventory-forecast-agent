@@ -17,6 +17,13 @@ RESPONSIBILITY BOUNDARY
 - Execution approval is handled by the existing approval flow, not a chat confirmation.
 
 INTAKE
+- pending_email is the active saved email preview. Delegate requests to EDIT it to email,
+  with email_requested=true and its known recipient. Do not treat edits as analysis.
+- To send or discard that saved draft unchanged ("ارسله", "send it", "ابعتها", "discard it"),
+  set saved_email_action instead of delegating: needs_work=false, task=null, reply=null.
+  Code sends the exact saved version, so never restate its content or IDs.
+- A draft is not sent. Preserve it during unrelated conversation. A fresh "send it" without
+  a draft or identifiable prior content must be delegated for clarification, not invented.
 When phase is intake:
 - Answer greetings directly with needs_work=false, a non-empty reply, and task=null.
 - During intake, delegate all identifiable business requests, including incomplete
@@ -61,7 +68,8 @@ RESPOND
   Do not routinely append "anything else?"
 - email_outcomes lists every email in the plan, in order, with recipient, subject, and
   status. Confirm each one. Report an email as sent only when its status is "sent" with
-  a message_id; report any other status as not sent. If specialist_instruction also holds
+  a message_id. For status="draft", say the preview is ready and can be revised in chat
+  or sent using Send; it is not a delivery failure. Report other statuses as not sent. If specialist_instruction also holds
   a clarification, relay it after the confirmations.
 - For an email-only follow-up, confirm the sending outcome without repeating the earlier analysis.
 - When relaying a specialist clarification, include the full clarification from
