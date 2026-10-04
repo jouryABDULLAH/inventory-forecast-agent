@@ -111,10 +111,30 @@
   @keyframes trace-pulse {50% {box-shadow:0 0 0 3px white, 0 0 0 6px #1673a133;}}
   .message-heading {display: flex; align-items: center; justify-content: space-between; gap: 20px; margin-bottom: 8px;}
   .message-heading small {margin: 0;}
-  .copy {opacity: 0; border: 1px solid currentColor; border-radius: 6px; background: transparent; color: inherit; font-size: 12px; padding: 2px 8px;}
+  .message-actions {display:flex; align-items:center; gap:6px; margin-left:auto;}
+  .copy {opacity: 0; height:26px; border: 1px solid #27404b26; border-radius: 999px; background: #fff; color: inherit; font-size: 12px; padding: 0 11px; transition: opacity .15s, background .15s;}
+  .copy:hover {background:#27404b0a;}
   .message:hover .copy, .message:focus-within .copy {opacity: 1;}
   .copy:focus-visible {outline-color: currentColor;}
-  @media (hover: none) {.copy {opacity: 1;}}
+  .rating {display:flex; align-items:center; height:26px; padding:0 2px; border:1px solid #27404b26; border-radius:999px; background:#fff; opacity:0; transition:opacity .15s;}
+  .message:hover .rating, .message:focus-within .rating, .rating.rated {opacity:1;}
+  .rating button {display:grid; place-items:center; width:26px; height:22px; border:0; border-radius:999px; background:transparent; color:#7d939c; cursor:pointer; transition:color .15s, background .15s, transform .15s;}
+  .rating .divider {width:1px; height:14px; background:#27404b1f; margin:0 2px;}
+  .rating button:hover {color:var(--ice); background:#27404b0d;}
+  .rating button:focus-visible {outline:2px solid var(--ice); outline-offset:1px;}
+  .rating svg {width:15px; height:15px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round;}
+  .rating button[aria-pressed="true"] {animation:rate-pop .25s ease-out;}
+  .rating button[data-kind="good"][aria-pressed="true"] {color:#2f7d5f; background:#e7f4ee;}
+  .rating button[data-kind="bad"][aria-pressed="true"] {color:#b3473e; background:#fcecea;}
+  .rating button[data-kind="golden"][aria-pressed="true"] {color:#b7861b; background:#fdf4dd;}
+  .rating button[aria-pressed="true"] svg {fill:currentColor; fill-opacity:.18;}
+  .rating button[data-kind="golden"][aria-pressed="true"] svg {fill-opacity:1;}
+  @keyframes rate-pop {50% {transform:scale(1.2);}}
+  .rating-note {display:flex; gap:6px; align-items:center; margin:10px 0 0; padding:5px 5px 5px 14px; border:1px solid #b3473e40; border-radius:999px; background:#fdf7f6; animation:appear .2s ease-out;}
+  .rating-note input {flex:1; min-width:0; border:0; background:transparent; font:inherit; font-size:13px; color:inherit; outline:none;}
+  .rating-note button {height:26px; border:1px solid #27404b26; border-radius:999px; background:#fff; color:inherit; font-size:12px; padding:0 11px; cursor:pointer;}
+  .rating-note button.primary {background:var(--ice); border-color:var(--ice); color:#fff;}
+  @media (hover: none) {.copy, .rating {opacity: 1;}}
   main {max-width: 850px; margin: auto; padding: 0 24px 250px;}
   .header-copy {flex: 1; min-width: 240px; padding-left: 20px;}
   h1 {font-size: 20px; line-height: 1.3; font-weight: 600; margin: 0 0 5px;}
@@ -666,6 +686,76 @@ async function emailAction(action) {
 }
 $('email-send').onclick = () => emailAction('send');
 $('email-discard').onclick = () => emailAction('discard');
+// Label a saved turn: good / bad (with an optional note) and golden. Click again to clear.
+const RATING_ICONS = {
+  good: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10v11H4V10h3Zm0 0 4-7a2.5 2.5 0 0 1 3 3l-1 4h5.5a2 2 0 0 1 2 2.4l-1.4 7A2 2 0 0 1 17.1 21H7"/></svg>',
+  bad: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 14V3h3v11h-3Zm0 0-4 7a2.5 2.5 0 0 1-3-3l1-4H5.5a2 2 0 0 1-2-2.4l1.4-7A2 2 0 0 1 6.9 3H17"/></svg>',
+  golden: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9Z"/></svg>',
+};
+function addRating(item, turnId) {
+  if (!turnId || item.querySelector('.rating')) return;
+  const label = {verdict: null, golden: false, note: null};
+  const bar = document.createElement('div'); bar.className = 'rating';
+  bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', 'Rate this reply');
+  const buttons = {};
+  for (const [key, title] of [['good', 'Good reply'], ['bad', 'Bad reply'], ['golden', 'Mark as golden example']]) {
+    if (key === 'golden') {const divider = document.createElement('span'); divider.className = 'divider'; bar.append(divider);}
+    const button = document.createElement('button');
+    button.type = 'button'; button.innerHTML = RATING_ICONS[key]; button.title = title; button.dataset.kind = key;
+    button.setAttribute('aria-label', title); button.setAttribute('aria-pressed', 'false');
+    buttons[key] = button; bar.append(button);
+  }
+  function render() {
+    buttons.good.setAttribute('aria-pressed', String(label.verdict === 'good'));
+    buttons.bad.setAttribute('aria-pressed', String(label.verdict === 'bad'));
+    buttons.golden.setAttribute('aria-pressed', String(label.golden));
+    buttons.bad.title = label.note ? `Bad reply: ${label.note}` : 'Bad reply';
+    bar.classList.toggle('rated', Boolean(label.verdict || label.golden));
+  }
+  async function save(fields) {
+    const previous = {...label};
+    Object.assign(label, fields); render();
+    try {
+      const response = await fetch(`/api/runs/turns/${turnId}/label`, {
+        method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(fields)});
+      if (!response.ok) throw new Error();
+      return true;
+    } catch (_) {
+      Object.assign(label, previous); render();
+      $('status').textContent = 'Could not save the rating. Try again.';
+      return false;
+    }
+  }
+  function closeNote() {item.querySelector('.rating-note')?.remove();}
+  function openNote() {
+    closeNote();
+    const form = document.createElement('form'), input = document.createElement('input');
+    const send = document.createElement('button'), skip = document.createElement('button');
+    form.className = 'rating-note'; input.placeholder = 'What went wrong? (optional)'; input.maxLength = 2000;
+    input.setAttribute('aria-label', 'What went wrong'); input.dir = 'auto';
+    send.type = 'submit'; send.className = 'primary'; send.textContent = 'Save';
+    skip.type = 'button'; skip.textContent = 'Skip';
+    form.append(input, send, skip); item.append(form); input.focus();
+    form.onsubmit = event => {
+      event.preventDefault(); closeNote();
+      if (input.value.trim()) save({note: input.value.trim()});
+    };
+    skip.onclick = closeNote;
+    input.onkeydown = event => {if (event.key === 'Escape') closeNote();};
+  }
+  buttons.good.onclick = () => {closeNote(); save({verdict: label.verdict === 'good' ? null : 'good'});};
+  buttons.bad.onclick = async () => {
+    if (label.verdict === 'bad') {closeNote(); return save({verdict: null, note: null});}
+    if (await save({verdict: 'bad'})) openNote();
+  };
+  buttons.golden.onclick = () => save({golden: !label.golden});
+  // Rating sits beside Copy in one action group on the message heading.
+  const copy = item.querySelector('.copy');
+  if (copy && !copy.parentElement.classList.contains('message-actions')) {
+    const actions = document.createElement('div'); actions.className = 'message-actions';
+    copy.replaceWith(actions); actions.append(bar, copy);
+  }
+}
 function handle(data) {
   showEmailDraft(data);
   session = data.session_id; $('status').textContent = '';
@@ -675,10 +765,11 @@ function handle(data) {
     // const analysis = data.analysis_result?.summary ?? '';
     // message('assistant', [analysis, data.reply].filter(Boolean).join('\n\n'),
     //         (data.analysis_html ?? '') + data.reply_html, data.messageElement);
-    message('assistant', data.reply, data.reply_html, data.messageElement);
+    addRating(message('assistant', data.reply, data.reply_html, data.messageElement), data.turn_id);
     return;
   }
   const item = message('assistant', data.interrupt.message, null, data.messageElement);
+  addRating(item, data.turn_id);
   const details = document.createElement('div'), actions = document.createElement('div');
   const emailFields = {};
   if (data.interrupt.kind === 'proposal') {

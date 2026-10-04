@@ -15,12 +15,13 @@ from typing import Literal
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse, StreamingResponse
 from markdown_it import MarkdownIt
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from starlette.concurrency import run_in_threadpool
 
 from src.service import db
 from src.service.data import load_inventory
 from src.schemas.email import EmailAction, EmailDraft
+from ui.runs import TurnRecorder, label_turn
 from ui.workflow import state_view, task_event
 
 logger = logging.getLogger("uvicorn.error")
@@ -192,6 +193,23 @@ def proposals():
     return db.get_proposals()
 
 
+class TurnLabel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    verdict: Literal["good", "bad"] | None = None
+    note: str | None = Field(default=None, max_length=2000)
+    golden: bool | None = None
+
+
+@app.post("/api/runs/turns/{turn_id}/label")
+def label_run_turn(turn_id: int, label: TurnLabel):
+    """Set the verdict, note or golden flag of a saved turn; omitted fields are unchanged."""
+    fields = label.model_dump(include=label.model_fields_set)
+    if not label_turn(turn_id, **fields):
+        raise HTTPException(404, "No saved turn with that ID.")
+    return {"turn_id": turn_id, **fields}
+
+
 @app.post("/api/chat")
 def chat(request: ChatRequest):
     """Run in FastAPI's thread pool; reserve only the active conversation."""
@@ -264,11 +282,20 @@ def chat(request: ChatRequest):
                 )
                 session["retry_decision"] = resume_value
             config = {"configurable": {"thread_id": session_id}}
+            if request.email_action:
+                kind, text = "email_action", (f"{request.email_action.action} "
+                                              f"{request.email_action.draft_id} v{request.email_action.version}")
+            elif request.decision:
+                kind, text = "approval", request.decision
+            else:
+                kind, text = "message", request.prompt.strip()
+            recorder = TurnRecorder(session_id, kind, text)
             if request.stream:
                 result = {}
                 for namespace, mode, chunk in agent.stream(
                     payload, config, stream_mode=["custom", "values", "updates", "tasks"], subgraphs=True
                 ):
+                    recorder.observe(namespace, mode, chunk)
                     if not namespace and mode == "tasks":
                         yield {"type": "workflow", "data": task_event(chunk)}
                     elif mode == "custom":
@@ -311,9 +338,14 @@ def chat(request: ChatRequest):
                 data["email_content_html"] = MARKDOWN.render(draft["content"])
             # Authoritative state after the turn, for the trace view.
             data["trace_state"] = state_view(result, complete=True)
+            data["turn_id"] = recorder.save(
+                result, reply_text=data.get("reply") or data.get("interrupt", {}).get("message"),
+                status="paused" if data.get("interrupt") else "finished")
             yield {"type": "result", "data": data}
         except Exception as exc:
             logger.exception("Chat request failed")
+            if "recorder" in locals():
+                recorder.save(status="error", error=f"{type(exc).__name__}: {exc}")
             detail = "The agent could not respond. Try again or check server logs."
             if request.stream:
                 yield {"type": "error", "data": detail}

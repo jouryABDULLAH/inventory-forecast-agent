@@ -28,6 +28,7 @@ from langgraph.checkpoint.memory import InMemorySaver  # noqa: E402
 from src.agents.analysis import ANALYSIS_TOOLS  # noqa: E402
 from src.agents.email import EMAIL_TOOLS  # noqa: E402
 from src.graph import build_graph  # noqa: E402
+from ui.runs import TurnRecorder, turn_reply  # noqa: E402
 
 SCENARIOS = Path(__file__).parent / "scenarios"
 RUNS = Path(__file__).parent / "runs"
@@ -56,13 +57,20 @@ def main():
         for prompt in json.loads(path.read_text(encoding="utf-8")):
             show(f"\nUser: {prompt}", f"**User:** {prompt}")
             shown = set()  # Nested graphs repeat their messages in the parent's update.
+            recorder, state, paused = TurnRecorder(session, "message", prompt, source="script"), {}, False
             try:
-                for namespace, update in graph.stream(
+                for namespace, mode, update in graph.stream(
                     {"messages": [("user", prompt)]}, config,
-                    stream_mode="updates", subgraphs=True,
+                    stream_mode=["updates", "values", "tasks"], subgraphs=True,
                 ):
+                    recorder.observe(namespace, mode, update)
+                    if not namespace and mode == "values":
+                        state = update
+                    if mode != "updates":
+                        continue
                     for node, values in update.items():
                         if node == "__interrupt__":
+                            paused = True
                             value = json.dumps(values[0].value, ensure_ascii=False)
                             show(f"  [interrupt] {value}", f"- [interrupt] `{value}`")
                             continue
@@ -81,7 +89,10 @@ def main():
             except Exception as exc:  # Report and move on to the next scenario.
                 error = f"{type(exc).__name__}: {exc}"
                 show(f"\nError: {error}", f"**Error:** `{error}`")
+                recorder.save(state, status="error", error=error)
                 break
+            recorder.save(state, reply_text=None if paused else turn_reply(state),
+                          status="paused" if paused else "finished")
         output.write_text("\n\n".join(lines) + "\n", encoding="utf-8")
         print(f"\nSaved {output}")
         if index + 1 < len(paths):

@@ -38,3 +38,6 @@ scripts/
 
 # Local logs
 logs/
+
+# Run history
+data/runs.sqlite3*
