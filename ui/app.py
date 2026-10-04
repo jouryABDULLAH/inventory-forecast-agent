@@ -79,6 +79,10 @@ async def lifespan(app):
                 exc_info=True,
             )
     logger.info("Demo database initialized; existing inventory preserved")
+    # Build the agent (tracing, imports, graph) now, so the first message does not wait for it.
+    started = perf_counter()
+    await run_in_threadpool(get_agent)  # Lifespan finishes before any request is served.
+    logger.info("Agent ready in %.1fs", perf_counter() - started)
     yield
     detach_logs()
     if TRACER_PROVIDER is not None:
