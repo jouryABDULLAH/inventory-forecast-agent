@@ -32,12 +32,12 @@ BUFFER = LogBuffer()
 
 
 def attach_logs():
-    for name in ("src", "uvicorn.error"):
+    for name in ("src", "uvicorn.error", "groq._base_client"):
         logger = logging.getLogger(name)
         if BUFFER not in logger.handlers:
             logger.addHandler(BUFFER)
 
 
 def detach_logs():
-    for name in ("src", "uvicorn.error"):
+    for name in ("src", "uvicorn.error", "groq._base_client"):
         logging.getLogger(name).removeHandler(BUFFER)

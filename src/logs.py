@@ -11,6 +11,8 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 _PACKAGE_LOGGER = "src"
+# The Groq SDK logs each 429/5xx retry ("Retrying request to … in N seconds") at INFO here.
+PROVIDER_RETRY_LOGGER = "groq._base_client"
 
 # `%(name)s`, not `%(module)s`: a line must say which layer emitted it, and
 # `module` truncates `src.agents.translation` to `translation`.
@@ -93,4 +95,10 @@ def configure_logging(*, level: int | None = None) -> None:
         logger.addHandler(rotating)
 
     logger.propagate = False  # The root handler would print every line twice.
+
+    retries = logging.getLogger(PROVIDER_RETRY_LOGGER)
+    retries.setLevel(logging.INFO)
+    for handler in logger.handlers:
+        retries.addHandler(handler)
+    retries.propagate = False
     _configured = True
