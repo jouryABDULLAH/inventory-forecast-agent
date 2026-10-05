@@ -266,7 +266,9 @@
   .draft-label {font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:#7d939c;}
   .draft-to {display:flex; align-items:center; gap:8px; min-width:0;}
   .draft-avatar {flex:0 0 auto; display:grid; place-items:center; width:24px; height:24px; border-radius:50%; background:var(--ice); color:#fff; font-size:11px; font-weight:600; text-transform:uppercase;}
-  #email-recipient {font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+  #email-recipient {font-size:13px; overflow-wrap:anywhere;}
+  #email-cc {font-size:13px; color:#4f6873; overflow-wrap:anywhere;}
+  .draft-field[hidden] {display:none;}
   #email-subject {font-size:14px; font-weight:600; overflow-wrap:anywhere;}
   #email-preview-body {overflow-x:auto; overflow-wrap:anywhere; margin:12px; padding:14px 16px; background:#f8fafb; border:1px solid #27404b0f; border-radius:12px; font-size:13.5px; line-height:1.65;}
   #email-preview-body > :first-child {margin-top:0;}
@@ -356,6 +358,7 @@
   </summary>
   <div class="draft-envelope">
     <div class="draft-field"><span class="draft-label">To</span><span class="draft-to"><span class="draft-avatar" id="email-avatar" aria-hidden="true"></span><span id="email-recipient" dir="auto"></span></span></div>
+    <div class="draft-field" id="email-cc-row" hidden><span class="draft-label">Cc</span><span id="email-cc" dir="auto"></span></div>
     <div class="draft-field"><span class="draft-label">Subject</span><span id="email-subject" dir="auto"></span></div>
   </div>
   <div id="email-preview-body" dir="auto"></div>
@@ -691,8 +694,8 @@ function draftChange(previous, current) {
   if (!current) return null;
   if (!previous || previous.id !== current.id) return {kind: 'created', text: `To ${current.recipient_email}`};
   if (previous.version === current.version) return null;
-  const parts = [['recipient_email', 'recipient'], ['subject', 'subject'], ['content', 'body']]
-    .filter(([key]) => previous[key] !== current[key]).map(([, name]) => name);
+  const parts = [['recipient_email', 'recipients'], ['cc_email', 'Cc'], ['subject', 'subject'], ['content', 'body']]
+    .filter(([key]) => (previous[key] ?? '') !== (current[key] ?? '')).map(([, name]) => name);
   const list = parts.length ? parts.join(' and ') : 'content';
   return {kind: 'updated', text: list.charAt(0).toUpperCase() + list.slice(1) + ' updated'};
 }
@@ -756,8 +759,13 @@ function showEmailDraft(data) {
     return null;
   }
   $('email-version').textContent = `v${emailDraft.version}`;
-  $('email-recipient').textContent = emailDraft.recipient_email;
-  $('email-avatar').textContent = emailDraft.recipient_email.trim().charAt(0);
+  // Several To addresses are comma-separated; the avatar shows the first or a count.
+  const recipients = emailDraft.recipient_email.split(',').map(value => value.trim()).filter(Boolean);
+  $('email-recipient').textContent = recipients.join(', ');
+  $('email-avatar').textContent = recipients.length > 1 ? recipients.length : recipients[0].charAt(0);
+  $('email-avatar').title = recipients.length > 1 ? `${recipients.length} recipients` : '';
+  $('email-cc').textContent = emailDraft.cc_email ?? '';
+  $('email-cc-row').hidden = !emailDraft.cc_email;
   $('email-subject').textContent = emailDraft.subject;
   // Server-rendered Markdown escapes HTML; never insert model HTML directly.
   $('email-preview-body').innerHTML = data.email_content_html ?? '';
@@ -930,14 +938,15 @@ function handle(data) {
     }
   } else if (data.interrupt.kind === 'email') {
     details.dir = 'rtl';
-    for (const [key, title] of [['recipient_email', 'المستلم'], ['subject', 'عنوان البريد'], ['content', 'محتوى البريد (Markdown)']]) {
+    for (const [key, title] of [['recipient_email', 'المستلم (افصل بين العناوين بفاصلة)'], ['cc_email', 'نسخة إلى (Cc، اختياري)'], ['subject', 'عنوان البريد'], ['content', 'محتوى البريد (Markdown)']]) {
       const label = document.createElement('label');
       const field = document.createElement(key === 'content' ? 'textarea' : 'input');
       label.textContent = title; label.style.display = 'block';
-      field.value = data.interrupt.email[key]; field.required = true; field.dir = 'auto';
+      field.value = data.interrupt.email[key] ?? ''; field.required = key !== 'cc_email'; field.dir = 'auto';
+      if (key === 'cc_email' && data.interrupt.read_only && !field.value) continue;
       field.readOnly = Boolean(data.interrupt.read_only);
       field.style.cssText = 'display:block;width:100%;box-sizing:border-box;margin:8px 0 16px;padding:10px';
-      if (key === 'recipient_email') field.type = 'email';
+      if (key === 'recipient_email' || key === 'cc_email') {field.type = 'email'; field.multiple = true;}
       if (key === 'content') field.rows = 16;
       label.append(field); details.append(label); emailFields[key] = field;
     }

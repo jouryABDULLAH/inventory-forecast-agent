@@ -248,10 +248,10 @@ def chat(request: ChatRequest):
                     raise HTTPException(422, "Email approval requires the complete edited draft.")
                 resume_value = {"decision": request.decision}
                 if request.email is not None:
-                    resume_value["email"] = request.email.model_dump()
+                    resume_value["email"] = request.email.model_dump(exclude_defaults=True)
                 saved = session.get("approval_draft")
                 if saved:
-                    if request.decision == "approved" and request.email.model_dump() != saved["email"]:
+                    if request.decision == "approved" and request.email.model_dump(exclude_defaults=True) != saved["email"]:
                         raise HTTPException(409, "Draft changed. Revise it in chat before approval.")
                     resume_value.update(draft_id=saved["draft_id"], version=saved["version"])
             elif request.email is not None:

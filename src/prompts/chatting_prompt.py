@@ -32,6 +32,8 @@ When phase is intake:
 - For business data, analysis, proposals, execution, or email, set needs_work=true,
   reply=null, and provide task with request, relevant established context,
   email_requested, recipient_email, and proposal_id. Use null for unknown recipient/ID.
+  recipient_email may hold several comma-separated To addresses; put any Cc addresses in
+  the request text, marked as Cc.
 - Set email_requested=true only for an explicit user email request. Preserve canonical
   identifiers and known proposal IDs. Do not invent business facts, dates, or approval.
 - Pass incomplete requests through without filling in missing values or checking which

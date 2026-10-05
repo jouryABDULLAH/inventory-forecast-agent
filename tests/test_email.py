@@ -60,7 +60,10 @@ def test_mime_unicode_and_send_once(client):
     "recipient, subject, content",
     [
         ("invalid", "Subject", "Body"),
-        ("a@example.com,b@example.com", "Subject", "Body"),
+        # Requirement change: several comma-separated recipients are now allowed,
+        # but every one of them must be valid.
+        ("a@example.com, invalid", "Subject", "Body"),
+        (", ".join(f"user{i}@example.com" for i in range(11)), "Subject", "Body"),
         ("a@example.com\r\nBcc: b@example.com", "Subject", "Body"),
         ("a@example.com", "Subject\nBcc: b@example.com", "Body"),
         ("a@example.com", " ", "Body"),
@@ -120,3 +123,31 @@ def test_markdown_html_and_plain_alternatives(client):
         assert markup in html
     assert "<script>" not in html
     assert "&lt;script&gt;" in html
+
+
+def test_several_recipients_and_cc_go_in_one_message(client):
+    result = json.loads(send_email.invoke({
+        "recipient_email": "a@example.com; b@example.com", "cc_email": "c@example.com",
+        "subject": "Sales", "content": "Body"}))
+    request = client.users.return_value.messages.return_value.send
+    request.assert_called_once()
+    raw = request.call_args.kwargs["body"]["raw"]
+    message = BytesParser(policy=policy.default).parsebytes(base64.urlsafe_b64decode(raw))
+    assert str(message["To"]) == "a@example.com, b@example.com"
+    assert str(message["Cc"]) == "c@example.com"
+    assert result["recipient_email"] == "a@example.com, b@example.com"
+    assert result["cc_email"] == "c@example.com"
+
+
+def test_invalid_cc_never_calls_gmail(client):
+    with pytest.raises(ToolException, match="not a valid email address"):
+        send_email.invoke({"recipient_email": "a@example.com", "cc_email": "nope",
+                           "subject": "Sales", "content": "Body"})
+    client.users.assert_not_called()
+
+
+def test_no_cc_header_without_cc(client):
+    send_email.invoke({"recipient_email": "a@example.com", "subject": "Sales", "content": "Body"})
+    raw = client.users.return_value.messages.return_value.send.call_args.kwargs["body"]["raw"]
+    message = BytesParser(policy=policy.default).parsebytes(base64.urlsafe_b64decode(raw))
+    assert message["Cc"] is None

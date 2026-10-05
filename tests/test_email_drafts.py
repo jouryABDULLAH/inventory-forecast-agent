@@ -342,3 +342,21 @@ def test_short_reply_with_an_open_draft_stays_a_reply():
         {"messages": [HumanMessage(content="Hi")], "pending_email": long_draft()})
     assert result["messages"][-1].text == "Hello! Your draft is still open."
     assert result["pending_email"] == long_draft()
+
+
+def test_draft_with_several_recipients_and_cc_is_sent_unchanged(monkeypatch):
+    send = Mock(return_value={"status": "sent", "recipient_email": "a@example.com, b@example.com",
+                              "cc_email": "c@example.com", "message_id": "m3"})
+    monkeypatch.setattr("src.tools.email.gmail.send_email", send)
+    monkeypatch.setattr("src.tools.email.interrupt",
+                        lambda payload: {"decision": "approved", "draft_id": payload["draft_id"],
+                                         "version": payload["version"]})
+    created = json.loads(draft_email.invoke({
+        "recipient_email": "a@example.com;b@example.com", "cc_email": " c@example.com ",
+        "subject": "Sales", "content": "52 units."}))["draft"]
+    assert (created["recipient_email"], created["cc_email"]) == ("a@example.com, b@example.com",
+                                                                 "c@example.com")
+    send_saved_email.invoke({"draft_id": created["id"], "version": 1},
+                            {"configurable": {"pending_email": created}})
+    send.assert_called_once_with(recipient_email="a@example.com, b@example.com",
+                                 cc_email="c@example.com", subject="Sales", content="52 units.")

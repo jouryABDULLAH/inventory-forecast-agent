@@ -24,9 +24,12 @@ def draft_email(
     content: str,
     config: RunnableConfig,
     draft_id: str | None = None,
+    cc_email: str = "",
 ) -> str:
     """Save an email preview without sending. Pass the active draft_id when revising.
 
+    recipient_email: one or more comma-separated To addresses. cc_email: comma-separated
+    Cc addresses, or empty. Use only addresses the user wrote.
     Supply the full revised subject and Markdown body, preserving established facts.
     A new draft cannot overwrite an active draft; ask the user to discard it first.
     """
@@ -39,7 +42,8 @@ def draft_email(
     elif draft_id:
         raise ToolException("That draft is no longer active. Nothing was changed.")
     try:
-        fields = EmailDraft(recipient_email=recipient_email, subject=subject, content=content)
+        fields = EmailDraft(recipient_email=recipient_email, subject=subject, content=content,
+                            cc_email=cc_email)
     except ValueError as exc:
         raise ToolException(str(exc)) from exc
     return json.dumps(
@@ -49,7 +53,7 @@ def draft_email(
                 "id": current["id"] if draft_id else f"E-{uuid4().hex[:10]}",
                 "version": current["version"] + 1 if draft_id else 1,
                 "status": "draft",
-                **fields.model_dump(),
+                **fields.model_dump(exclude_defaults=True),  # No cc_email key when there is no Cc.
             },
         },
         ensure_ascii=False,
@@ -71,6 +75,8 @@ def send_saved_email(draft_id: str, version: int, config: RunnableConfig) -> str
     ):
         raise ToolException("No matching active email draft. Nothing was sent.")
     fields = {key: draft[key] for key in ("recipient_email", "subject", "content")}
+    if draft.get("cc_email"):
+        fields["cc_email"] = draft["cc_email"]
     return send_email.func(
         **fields,
         config={
@@ -84,7 +90,9 @@ def send_saved_email(draft_id: str, version: int, config: RunnableConfig) -> str
 
 
 @tool(return_direct=True)
-def send_email(recipient_email: str, subject: str, content: str, config: RunnableConfig) -> str:
+def send_email(
+    recipient_email: str, subject: str, content: str, config: RunnableConfig, cc_email: str = ""
+) -> str:
     """Email a result to the specified recipients when requested by the user.
 
     Supply one user-provided recipient, a subject, and a Markdown conversation
@@ -107,7 +115,8 @@ def send_email(recipient_email: str, subject: str, content: str, config: Runnabl
                 if saved
                 else "راجع البريد وعدّل المستلم أو العنوان أو المحتوى قبل الموافقة على الإرسال."
             ),
-            "email": {"recipient_email": recipient_email, "subject": subject, "content": content},
+            "email": {"recipient_email": recipient_email, "subject": subject, "content": content,
+                      **({"cc_email": cc_email} if cc_email else {})},
             **(
                 {"draft_id": saved["id"], "version": saved["version"], "read_only": True}
                 if saved
@@ -125,7 +134,8 @@ def send_email(recipient_email: str, subject: str, content: str, config: Runnabl
     if not isinstance(response, dict) or response.get("decision") != "approved":
         raise ToolException("Email was not approved; nothing sent.")
     try:
-        fields = {"recipient_email": recipient_email, "subject": subject, "content": content}
+        fields = {"recipient_email": recipient_email, "subject": subject, "content": content,
+                  **({"cc_email": cc_email} if cc_email else {})}
         if saved and (response.get("draft_id"), response.get("version")) != (
             saved["id"],
             saved["version"],
@@ -135,7 +145,7 @@ def send_email(recipient_email: str, subject: str, content: str, config: Runnabl
             raise ToolException("Revise the saved draft in chat before requesting approval.")
         draft = EmailDraft.model_validate(fields if saved else response.get("email"))
         report_progress("جارٍ تجهيز البريد وإرساله…")
-        result = gmail.send_email(**draft.model_dump())
+        result = gmail.send_email(**draft.model_dump(exclude_defaults=True))
         result["subject"] = draft.subject
         return json.dumps(result, ensure_ascii=False)
     except (gmail.EmailSendError, ValidationError) as exc:

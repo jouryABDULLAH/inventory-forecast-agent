@@ -16,6 +16,19 @@ class EmailSendError(ValueError):
     """Gmail rejected a send or its outcome could not be confirmed."""
 
 
+MAX_ADDRESSES = 10
+
+
+def split_addresses(value: str) -> list[str]:
+    """Comma- or semicolon-separated addresses, trimmed, in order."""
+    return [part.strip() for part in value.replace(";", ",").split(",") if part.strip()]
+
+
+def normalize_addresses(value: str) -> str:
+    """The canonical "a@x.com, b@y.com" form stored in drafts and sent in headers."""
+    return ", ".join(split_addresses(value))
+
+
 def _create_client():
     from googleapiclient.discovery import build
 
@@ -25,28 +38,42 @@ def _create_client():
     return build("gmail", "v1", credentials=get_credentials(SCOPES), cache_discovery=False)
 
 
-def validate_email(recipient_email: str, subject: str, content: str) -> None:
-    """Validate an editable draft without contacting Gmail."""
-    recipient_email = recipient_email.strip()
-    if any(character in recipient_email + subject for character in "\r\n"):
-        raise EmailSendError("Recipient and subject must not contain line breaks.")
-    try:
-        address = Address(addr_spec=recipient_email)
-        if not address.username or not address.domain:
-            raise ValueError
-        address.addr_spec.encode("ascii")
-    except (ValueError, IndexError) as exc:
-        raise EmailSendError("Provide one valid email address, such as user@example.com.") from exc
+def validate_email(recipient_email: str, subject: str, content: str, cc_email: str = "") -> None:
+    """Validate an editable draft without contacting Gmail.
+
+    recipient_email holds one or more comma-separated addresses; cc_email zero or more.
+    """
+    if any(character in recipient_email + cc_email + subject for character in "\r\n"):
+        raise EmailSendError("Recipients and subject must not contain line breaks.")
+    to, cc = split_addresses(recipient_email), split_addresses(cc_email)
+    if not to:
+        raise EmailSendError("Provide at least one valid email address, such as user@example.com.")
+    if len(to) + len(cc) > MAX_ADDRESSES:
+        raise EmailSendError(f"Use at most {MAX_ADDRESSES} addresses in To and Cc together.")
+    for value in to + cc:
+        try:
+            address = Address(addr_spec=value)
+            if not address.username or not address.domain:
+                raise ValueError
+            address.addr_spec.encode("ascii")
+        except (ValueError, IndexError) as exc:
+            raise EmailSendError(
+                f"{value!r} is not a valid email address, such as user@example.com."
+            ) from exc
     if not subject.strip() or not content.strip():
         raise EmailSendError("Email subject and content must not be empty.")
 
 
-def send_email(recipient_email: str, subject: str, content: str) -> dict[str, str]:
-    """Send once; a transport failure must not trigger a blind resend."""
-    validate_email(recipient_email, subject, content)
-    recipient_email = recipient_email.strip()
+def send_email(
+    recipient_email: str, subject: str, content: str, cc_email: str = ""
+) -> dict[str, str]:
+    """Send once to every To and Cc address; a transport failure must not trigger a blind resend."""
+    validate_email(recipient_email, subject, content, cc_email)
+    recipient_email, cc_email = normalize_addresses(recipient_email), normalize_addresses(cc_email)
     message = EmailMessage()
     message["To"] = recipient_email
+    if cc_email:
+        message["Cc"] = cc_email
     message["Subject"] = subject.strip()
     message.set_content(content, charset="utf-8")
     message.add_alternative(
@@ -92,4 +119,7 @@ def send_email(recipient_email: str, subject: str, content: str) -> dict[str, st
     if not result.get("id"):
         raise EmailSendError("Gmail returned no message ID. Check Sent mail before retrying.")
     logger.info("Gmail accepted message id=%s", result["id"])
-    return {"status": "sent", "recipient_email": recipient_email, "message_id": result["id"]}
+    sent = {"status": "sent", "recipient_email": recipient_email, "message_id": result["id"]}
+    if cc_email:
+        sent["cc_email"] = cc_email
+    return sent

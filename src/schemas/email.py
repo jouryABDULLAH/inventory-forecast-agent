@@ -4,20 +4,22 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from src.service.gmail import validate_email
+from src.service.gmail import normalize_addresses, validate_email
 
 
 class EmailDraft(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    recipient_email: str
+    recipient_email: str  # One or more comma-separated addresses.
     subject: str
     content: str
+    cc_email: str = ""  # Zero or more comma-separated addresses.
 
     @model_validator(mode="after")
     def validate_draft(self):
-        validate_email(self.recipient_email, self.subject, self.content)
-        self.recipient_email = self.recipient_email.strip()
+        validate_email(self.recipient_email, self.subject, self.content, self.cc_email)
+        self.recipient_email = normalize_addresses(self.recipient_email)
+        self.cc_email = normalize_addresses(self.cc_email)
         self.subject = self.subject.strip()
         return self
 

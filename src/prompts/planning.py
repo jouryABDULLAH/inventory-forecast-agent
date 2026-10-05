@@ -9,8 +9,10 @@ Keep the user's order. Group business analysis, proposals, or execution into one
 instruction unless an email instruction comes between them in the user's order; then split
 the analysis around it.
 Include an email instruction only if emailing was requested, including in an ongoing
-request the user is clarifying; use one email instruction per requested send (recipient or
-language). Each email instruction states exactly which results to send.
+request the user is clarifying; use one email instruction per requested send (content or
+language). Several recipients of the same email, in To or Cc, belong in one instruction that
+names each address and whether it is To or Cc. Each email instruction states exactly which
+results to send.
 Give each step an id (s1, s2, ...) and depends_on: the earlier step IDs or earlier_results
 IDs (R1, R2, ...) whose results it needs. An email step lists exactly the results it sends,
 one or several; it is not tied to the step immediately before it. earlier_results cover
