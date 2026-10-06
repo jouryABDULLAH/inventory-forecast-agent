@@ -34,7 +34,8 @@ def main() -> None:
             1, "Agent reached its step limit. Narrow the task or raise AGENT_RECURSION_LIMIT.\n"
         )
     finally:
-        tracer_provider.force_flush()
+        if tracer_provider is not None:
+            tracer_provider.force_flush()
 
 
 if __name__ == "__main__":

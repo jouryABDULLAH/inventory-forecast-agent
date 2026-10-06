@@ -1,0 +1,11 @@
+name: litellm-experiments
+services:
+  gateway:
+    image: docker.litellm.ai/berriai/litellm:main-stable
+    ports:
+      - "127.0.0.1:4001:4000"
+    environment:
+      LITELLM_MASTER_KEY: ${LITELLM_API_KEY:?Set LITELLM_API_KEY in the root .env}
+    volumes:
+      - ./config.generated.json:/app/config.yaml:ro
+    command: ["--config", "/app/config.yaml", "--port", "4000"]

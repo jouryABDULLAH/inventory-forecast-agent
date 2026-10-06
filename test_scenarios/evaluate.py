@@ -54,7 +54,6 @@ def metadata(settings, suite_path):
     public_settings = {name: getattr(settings, name) for name in (
         "model", "translator_model", "temperature", "model_timeout_seconds",
         "model_max_retries", "recursion_limit")}
-    public_settings["translator_custom_endpoint"] = bool(settings.translator_base_url)
     return {"created_at": datetime.now(timezone.utc).isoformat(), "settings": public_settings,
             "packages": packages, "python": sys.version, "src_sha256": digest.hexdigest(),
             "suite_sha256": hashlib.sha256(suite_path.read_bytes()).hexdigest()}

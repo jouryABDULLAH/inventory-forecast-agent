@@ -107,4 +107,5 @@ if __name__ == "__main__":
     try:
         main()
     finally:
-        tracer_provider.force_flush()
+        if tracer_provider is not None:
+            tracer_provider.force_flush()

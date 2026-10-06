@@ -1,0 +1,31 @@
+{
+  "model_list": [
+    {
+      "model_name": "groq/openai/gpt-oss-120b",
+      "litellm_params": {
+        "model": "openai/groq/openai/gpt-oss-120b",
+        "api_base": "http://host.docker.internal:4010/primary/v1",
+        "api_key": "experiment-placeholder"
+      }
+    },
+    {
+      "model_name": "experiment-backup",
+      "litellm_params": {
+        "model": "openai/groq/openai/gpt-oss-120b",
+        "api_base": "http://host.docker.internal:4010/backup/v1",
+        "api_key": "experiment-placeholder"
+      }
+    }
+  ],
+  "litellm_settings": {
+    "cache": false,
+    "enable_json_schema_validation": true
+  },
+  "router_settings": {
+    "num_retries": 2,
+    "retry_after": 1,
+    "timeout": 90,
+    "disable_cooldowns": true,
+    "max_fallbacks": 1
+  }
+}

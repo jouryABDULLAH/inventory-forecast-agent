@@ -10,24 +10,16 @@ The displayed translation is appended to conversation messages; original analysi
 and tool results remain stored separately. Email subject/body are checked by
 `EmailLanguageMiddleware` before the send tool runs. A failed check prevents sending.
 
-The default is the existing business model. To select a different Groq model:
+The default is the existing business model. To select a different model, name one the
+LiteLLM gateway routes (for example `groq/<Groq model ID>`):
 
 ```dotenv
-AGENT_TRANSLATOR_MODEL=<Groq model ID>
+AGENT_TRANSLATOR_MODEL=groq/<Groq model ID>
 ```
 
-For a separate OpenAI-compatible provider (including MiniMax):
-
-```dotenv
-AGENT_TRANSLATOR_MODEL=<model ID available to your account>
-AGENT_TRANSLATOR_BASE_URL=https://api.minimax.io/v1
-AGENT_TRANSLATOR_API_KEY=<provider key>
-```
-
-Restart the app after changing configuration. No provider keys are required beyond
-the existing Groq key when using the default. MiniMax compatibility is configurable,
-but has not been live-tested here. Compare translation fidelity and latency on the
-same Arabic/English reports before switching providers.
+The translator uses the same `ChatGroq` client, gateway and key as the business model.
+Restart the app after changing configuration. Compare translation fidelity and latency
+on the same Arabic/English reports before switching models.
 
 Each new turn adds a language-resolution call; each delivered text adds a language
 check/translation call. Email adds checks for both subject and body. No tool-calling

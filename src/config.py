@@ -11,9 +11,13 @@ class Settings(BaseSettings):
 
     # openai_api_key: SecretStr | None = Field(default=None, validation_alias="OPENAI_API_KEY")
     model: str = Field(default="openai/gpt-oss-120b", min_length=1)
+    litellm_base_url: str = Field(
+        default="http://localhost:4000", validation_alias="LITELLM_BASE_URL", min_length=1
+    )
+    litellm_api_key: SecretStr | None = Field(
+        default=None, validation_alias="LITELLM_API_KEY"
+    )
     translator_model: str | None = None
-    translator_base_url: str | None = None
-    translator_api_key: SecretStr | None = None
     temperature: int = Field(default=0)
     model_timeout_seconds: float = Field(default=60, gt=0)
     model_max_retries: int = Field(default=2, ge=0)

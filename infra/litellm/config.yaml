@@ -1,0 +1,37 @@
+litellm_settings:
+  cache: false
+  cache_params:
+    type: local
+    ttl: 300
+
+
+model_list:
+  # - model_name: groq-llama
+  #   litellm_params:
+  #     model: groq/llama-3.3-70b-versatile
+  #     api_key: os.environ/GROQ_API_KEY
+
+  # - model_name: openai/gpt-oss-120b          # the name your app sends
+  #   litellm_params:
+  #     model: groq/openai/gpt-oss-120b        # groq/ + Groq's model ID
+  #     api_key: os.environ/GROQ_API_KEY
+
+  # wild_card
+  - model_name: groq/*
+    litellm_params:
+      model: groq/*
+      api_key: os.environ/GROQ_API_KEY
+
+general_settings:
+  # Keep request and response text in the spend logs (admin UI → Logs).
+  store_prompts_in_spend_logs: true
+
+router_settings:
+  num_retries: 3
+  retry_policy:
+    RateLimitErrorRetries: 3
+
+# router_settings:
+#   fallbacks: [{"groq-llama": ["groq-llama-small"]}]
+#   context_window_fallbacks: used when a prompt is too long for the model.
+#   content_policy_fallbacks: used when the provider refuses a request on content grounds.
