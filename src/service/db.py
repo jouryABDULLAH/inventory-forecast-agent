@@ -4,6 +4,7 @@ import hashlib
 import json
 import logging
 import math
+import os
 import sqlite3
 from contextlib import closing
 from datetime import UTC, datetime
@@ -11,7 +12,9 @@ from pathlib import Path
 
 import pandas as pd
 
-DB_PATH = Path(__file__).resolve().parents[2] / "demo.sqlite3"
+ROOT = Path(__file__).resolve().parents[2]
+# DEMO_DB gives a task its own inventory database; a relative path is under the project root.
+DB_PATH = ROOT / os.getenv("DEMO_DB", "demo.sqlite3")
 INVENTORY_FIELDS = ["branch", "sku", "current_stock", "reserved_qty", "incoming_qty"]
 logger = logging.getLogger(__name__)
 
