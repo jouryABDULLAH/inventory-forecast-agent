@@ -42,3 +42,5 @@ logs/
 # Run history and regression results
 data/
 regression/reports/
+debug.log
+infra/litellm/body.json
