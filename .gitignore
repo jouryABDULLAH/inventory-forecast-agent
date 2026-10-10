@@ -39,5 +39,6 @@ scripts/
 # Local logs
 logs/
 
-# Run history
-data/runs.sqlite3*
+# Run history and regression results
+data/
+regression/reports/

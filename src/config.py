@@ -1,6 +1,6 @@
 """Environment-backed configuration, validated when a graph is constructed."""
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -12,7 +12,7 @@ class Settings(BaseSettings):
     # openai_api_key: SecretStr | None = Field(default=None, validation_alias="OPENAI_API_KEY")
     model: str = Field(default="openai/gpt-oss-120b", min_length=1)
     litellm_base_url: str = Field(
-        default="http://localhost:4000", validation_alias="LITELLM_BASE_URL", min_length=1
+        default="https://ds.t2.sa/litellm/groq", validation_alias="LITELLM_BASE_URL", min_length=1
     )
     litellm_api_key: SecretStr | None = Field(
         default=None, validation_alias="LITELLM_API_KEY"

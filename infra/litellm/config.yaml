@@ -23,8 +23,16 @@ model_list:
       api_key: os.environ/GROQ_API_KEY
 
 general_settings:
-  # Keep request and response text in the spend logs (admin UI → Logs).
   store_prompts_in_spend_logs: true
+  pass_through_endpoints:
+    - path: "/groq/openai"
+      target: "http://localhost:4000"
+      include_subpath: true
+      forward_headers: true
+      auth: true
+
+
+
 
 router_settings:
   num_retries: 3

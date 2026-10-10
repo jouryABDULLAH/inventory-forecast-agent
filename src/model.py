@@ -1,6 +1,7 @@
 """Provider-specific model construction lives at the application boundary."""
 
 import json
+import re
 
 import httpx
 from langchain_core.language_models import BaseChatModel
@@ -36,20 +37,61 @@ def _log_gateway_retries(response: httpx.Response) -> None:
                        headers.get("x-litellm-model-group", "model"), response.status_code,
                        round(float(headers.get("x-litellm-response-duration-ms", 0))))
     if response.status_code == 429:
-        logger.warning("gateway 429 rate limit | retries exhausted (%s)", retries or "unknown")
+        _log_rate_limit(response, headers.get("x-litellm-model-group") or requested or "model")
 
 
-async def _log_gateway_retries_async(response: httpx.Response) -> None:
+# Provider limit names as they appear in rate-limit messages.
+_LIMITS = (("tokens per minute", "tokens per minute (TPM)"),
+           ("requests per minute", "requests per minute (RPM)"),
+           ("tokens per day", "tokens per day (TPD)"),
+           ("requests per day", "requests per day (RPD)"))
+
+
+def _log_rate_limit(response: httpx.Response, model: str) -> None:
+    """Log which limit a 429 hit and, when the provider gives them, its numbers."""
+    try:
+        message = json.loads(response.text)["error"]["message"]
+    except (ValueError, KeyError, TypeError):
+        message = response.text
+    lowered = message.lower()
+    limit = next((name for phrase, name in _LIMITS if phrase in lowered), None)
+    if limit is None:
+        # Not a provider limit, e.g. a per-key limit set on the gateway.
+        logger.warning("rate limit: gateway or other limit | %s | %s",
+                       " ".join(message.split())[:200], model)
+        return
+    usage = re.search(r"Limit (\d+), Used (\d+), Requested (\d+)", message)
+    wait = re.search(r"try again in ([\dhm.]*\d+m?s)", message)  # 156ms, 2.1s, 1m26.4s
+    numbers = f"used {usage[2]} of {usage[1]}, requested {usage[3]}" if usage else "no numbers"
+    logger.warning("rate limit: %s | %s | retry in %s | %s", limit, numbers,
+                   wait[1] if wait else "?", model)
+
+
+def _log_gateway_retries_sync(response: httpx.Response) -> None:
+    if response.status_code == 429:
+        response.read()  # The limit details are in the body.
     _log_gateway_retries(response)
 
 
-def _rewrite_groq_path(request: httpx.Request) -> None:
-    if request.url.path == "/openai/v1/chat/completions":
-        request.url = request.url.copy_with(path="/v1/chat/completions")
+async def _log_gateway_retries_async(response: httpx.Response) -> None:
+    if response.status_code == 429:
+        await response.aread()
+    _log_gateway_retries(response)
 
 
-async def _rewrite_groq_path_async(request: httpx.Request) -> None:
-    _rewrite_groq_path(request)
+# def _rewrite_groq_path(request: httpx.Request) -> None:
+#     """ChatGroq calls <base>/openai/v1/chat/completions; LiteLLM serves <base>/v1/chat/completions.
+
+#     Any base path prefix (e.g. a gateway deployed under /litellm) is kept.
+#     """
+#     groq_suffix = "/openai/v1/chat/completions"
+#     if request.url.path.endswith(groq_suffix):
+#         prefix = request.url.path.removesuffix(groq_suffix)
+#         request.url = request.url.copy_with(path=prefix + "/v1/chat/completions")
+
+
+# async def _rewrite_groq_path_async(request: httpx.Request) -> None:
+#     _rewrite_groq_path(request)
 
 
 def create_model(settings: Settings) -> BaseChatModel:
@@ -65,9 +107,11 @@ def create_model(settings: Settings) -> BaseChatModel:
         timeout=settings.model_timeout_seconds,
         max_retries=settings.model_max_retries,
         http_client=httpx.Client(event_hooks={
-            "request": [_rewrite_groq_path], "response": [_log_gateway_retries]}),
+            # "request": [_rewrite_groq_path],
+            "response": [_log_gateway_retries_sync]}),
         http_async_client=httpx.AsyncClient(event_hooks={
-            "request": [_rewrite_groq_path_async], "response": [_log_gateway_retries_async]}),
+            # "request": [_rewrite_groq_path_async], 
+            "response": [_log_gateway_retries_async]}),
     )
 
 

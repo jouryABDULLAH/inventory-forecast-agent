@@ -1,0 +1,59 @@
+{
+  "description": "First turns of the planner failures (E2, E5, E7): an email for results that do not exist yet, and the email language on the email step.",
+  "cases": [
+    {
+      "id": "E2-first-turn",
+      "turns": [
+        "Email Jeddah sales to jours-222+a@outlook.com"
+      ],
+      "checks": [
+        {
+          "after": 1,
+          "field": "draft.version",
+          "equals": 1
+        },
+        {
+          "after": 1,
+          "field": "draft.recipient_email",
+          "equals": "jours-222+a@outlook.com"
+        }
+      ]
+    },
+    {
+      "id": "E5-first-turn",
+      "turns": [
+        "ابعث ملخص مبيعات القصيم بالانجليزي على jours-222@outlook.com"
+      ],
+      "checks": [
+        {
+          "after": 1,
+          "field": "draft.version",
+          "equals": 1
+        },
+        {
+          "after": 1,
+          "field": "draft.content",
+          "contains": "Qassim"
+        }
+      ]
+    },
+    {
+      "id": "E7-first-turn",
+      "turns": [
+        "Email the Qassim sales summary to jours-222@outlook.com"
+      ],
+      "checks": [
+        {
+          "after": 1,
+          "field": "draft.version",
+          "equals": 1
+        },
+        {
+          "after": 1,
+          "field": "draft.recipient_email",
+          "equals": "jours-222@outlook.com"
+        }
+      ]
+    }
+  ]
+}

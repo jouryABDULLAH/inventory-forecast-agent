@@ -1,0 +1,190 @@
+{
+  "description": "Planner prompt fix: an email names content that does not exist yet (E2, E7), email language on the email step (E5), and draft edits unchanged (E1). Cases copied from drafts.json.",
+  "cases": [
+    {
+      "id": "E1-basic-edits",
+      "turns": [
+        "لخص مبيعات الرياض وارسلها على jours-222@outlook.com",
+        "خل الصياغة رسمية",
+        "اختصرها",
+        "غير العنوان الى تقرير الرياض",
+        "ارسله"
+      ],
+      "checks": [
+        {
+          "after": 1,
+          "field": "draft.version",
+          "equals": 1
+        },
+        {
+          "after": 1,
+          "field": "draft.recipient_email",
+          "equals": "jours-222@outlook.com"
+        },
+        {
+          "after": 2,
+          "field": "draft.version",
+          "equals": 2
+        },
+        {
+          "after": 3,
+          "field": "draft.version",
+          "equals": 3
+        },
+        {
+          "after": 4,
+          "field": "draft.version",
+          "equals": 4
+        },
+        {
+          "after": 4,
+          "field": "draft.subject",
+          "contains": "تقرير الرياض"
+        },
+        {
+          "after": 5,
+          "field": "paused",
+          "equals": true
+        },
+        {
+          "after": 5,
+          "field": "sent",
+          "equals": false
+        }
+      ]
+    },
+    {
+      "id": "E2-recipients-and-cc",
+      "turns": [
+        "Email Jeddah sales to jours-222+a@outlook.com",
+        "add jours-222+b@outlook.com",
+        "cc jours-222+c@outlook.com",
+        "remove jours-222+a@outlook.com",
+        "move jours-222+c@outlook.com from cc to the recipients"
+      ],
+      "checks": [
+        {
+          "after": 1,
+          "field": "draft",
+          "equals": true
+        },
+        {
+          "after": 1,
+          "field": "draft.recipient_email",
+          "equals": "jours-222+a@outlook.com"
+        },
+        {
+          "after": 2,
+          "field": "draft.recipient_email",
+          "contains": "jours-222+b@outlook.com"
+        },
+        {
+          "after": 2,
+          "field": "draft.recipient_email",
+          "contains": "jours-222+a@outlook.com"
+        },
+        {
+          "after": 3,
+          "field": "draft.cc_email",
+          "equals": "jours-222+c@outlook.com"
+        },
+        {
+          "after": 4,
+          "field": "draft.recipient_email",
+          "equals": "jours-222+b@outlook.com"
+        },
+        {
+          "after": 4,
+          "field": "draft.cc_email",
+          "equals": "jours-222+c@outlook.com"
+        },
+        {
+          "after": 5,
+          "field": "draft.recipient_email",
+          "contains": "jours-222+c@outlook.com"
+        },
+        {
+          "after": 5,
+          "field": "draft.cc_email",
+          "equals": ""
+        }
+      ]
+    },
+    {
+      "id": "E5-language",
+      "turns": [
+        "ابعث ملخص القصيم بالانجليزي على jours-222@outlook.com",
+        "خله بالعربي",
+        "change only the subject to English"
+      ],
+      "checks": [
+        {
+          "after": 1,
+          "field": "draft.version",
+          "equals": 1
+        },
+        {
+          "after": 1,
+          "field": "draft.content",
+          "contains": "Qassim"
+        },
+        {
+          "after": 2,
+          "field": "draft.version",
+          "equals": 2
+        },
+        {
+          "after": 2,
+          "field": "draft.content",
+          "contains": "القصيم"
+        },
+        {
+          "after": 3,
+          "field": "draft.subject",
+          "contains": "Qassim"
+        },
+        {
+          "after": 3,
+          "field": "draft.content",
+          "contains": "القصيم"
+        }
+      ]
+    },
+    {
+      "id": "E7-side-question",
+      "turns": [
+        "Email the Qassim sales summary to jours-222@outlook.com",
+        "كم مبيعات جدة؟",
+        "add that to the email",
+        "ارسله"
+      ],
+      "checks": [
+        {
+          "after": 1,
+          "field": "draft.version",
+          "equals": 1
+        },
+        {
+          "after": 2,
+          "field": "draft.version",
+          "equals": 1
+        },
+        {
+          "after": 3,
+          "field": "draft.version",
+          "equals": 2
+        },
+        {
+          "after": 3,
+          "field": "draft.content",
+          "contains": "Jeddah"
+        },
+        {
+          "after": 4,
+          "field": "paused",
+          "equals": true
+        }
+      ]
+    }
+  ]
+}
