@@ -115,6 +115,17 @@ def run_case(graph, case: dict, label: str, repeat: int) -> dict:
 
 
 def run(suite_name: str, repeat: int, label: str) -> Path:
+    from src.tracing import setup_tracing
+
+    tracer_provider = setup_tracing()  # Must run before LangChain, LangGraph, or src.graph imports.
+    try:
+        return _run(suite_name, repeat, label)
+    finally:
+        if tracer_provider is not None:
+            tracer_provider.force_flush()
+
+
+def _run(suite_name: str, repeat: int, label: str) -> Path:
     from langgraph.checkpoint.memory import InMemorySaver
 
     from src.config import Settings
