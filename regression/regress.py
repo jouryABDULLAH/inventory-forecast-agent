@@ -94,7 +94,9 @@ def run_case(graph, case: dict, label: str, repeat: int) -> dict:
 
     from ui.runs import record_turn
 
-    config = {"configurable": {"thread_id": f"regress-{label}-{case['id']}-{repeat}"}}
+    session = f"regress-{label}-{case['id']}-{repeat}"
+    # Phoenix groups traces into sessions by thread_id.
+    config = {"configurable": {"thread_id": session}}
     turns, error = [], None
     for number, text in enumerate(case["turns"], 1):
         try:
@@ -110,7 +112,7 @@ def run_case(graph, case: dict, label: str, repeat: int) -> dict:
         time.sleep(PAUSE_SECONDS)
     checks = [evaluate(check, turns[check["after"] - 1]) if check["after"] <= len(turns)
               else {**check, "actual": error, "passed": False} for check in case["checks"]]
-    return {"case": case["id"], "repeat": repeat, "turn_ids": [t["turn_id"] for t in turns],
+    return {"case": case["id"], "repeat": repeat, "session": session, "turn_ids": [t["turn_id"] for t in turns],
             "error": error, "checks": checks}
 
 
