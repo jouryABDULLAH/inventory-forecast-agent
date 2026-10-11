@@ -2,12 +2,16 @@
 
     python -m agent_evals.run_mlflow regression --repeat 3 --name baseline
 
-Needs an MLflow server at MLFLOW_TRACKING_URI. Each --name is a parent run with one nested run
+The dataset is saved in MLflow as inventory-<suite>-<content hash>, like run_phoenix.py: an edited
+JSON file becomes a new dataset, an unchanged one is reused.
+Needs an MLflow server with a SQL backend (datasets need one) at MLFLOW_TRACKING_URI, e.g.
+mlflow server --backend-store-uri sqlite:///mlflow.db. Each --name is a parent run with one nested run
 per repetition; MLflow traces the agent itself (LangChain autolog), so setup_tracing() is not used.
 Each regression and capability run is also saved to data/runs.sqlite3.
 """
 
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -24,6 +28,7 @@ os.environ.setdefault("MLFLOW_GENAI_EVAL_MAX_WORKERS", "1")
 import mlflow  # noqa: E402
 from mlflow.entities import Feedback  # noqa: E402
 from mlflow.genai import scorer  # noqa: E402
+from mlflow.genai.datasets import create_dataset, search_datasets  # noqa: E402
 
 from agent_evals.graders import (  # noqa: E402
     answer_correct, route_followed, state_matches, tools_called)
@@ -32,9 +37,8 @@ from agent_evals.task import run_analysis, run_task  # noqa: E402
 DATASETS = Path(__file__).parent / "datasets"
 
 
-def rows(suite: str) -> list[dict]:
+def rows(cases: list[dict]) -> list[dict]:
     """MLflow records: inputs are passed to predict_fn as keyword arguments."""
-    cases = json.loads((DATASETS / f"{suite}_dataset.json").read_text(encoding="utf-8"))["cases"]
     return [{
         "inputs": {"input": c["input"], "case_id": c["id"],
                    **{key: c[key] for key in ("history", "response_language") if key in c}},
@@ -42,6 +46,20 @@ def rows(suite: str) -> list[dict]:
         "expectations": {key: value for key, value in c["expected"].items() if value is not None},
         "tags": {"category": c["category"], "suite": c["suite"]},
     } for c in cases]
+
+
+def mlflow_dataset(suite: str, experiment_id: str):
+    """The MLflow dataset for this suite's current JSON, saved on first use."""
+    text = (DATASETS / f"{suite}_dataset.json").read_text(encoding="utf-8")
+    name = f"inventory-{suite}-{hashlib.sha256(text.encode()).hexdigest()[:8]}"
+    # create_dataset does not reuse a name; it would add a duplicate on every run.
+    found = search_datasets(experiment_ids=experiment_id, filter_string=f"name = '{name}'",
+                            max_results=1)
+    if found:
+        return found[0]
+    dataset = create_dataset(name=name, experiment_id=experiment_id)
+    dataset.merge_records(rows(json.loads(text)["cases"]))
+    return dataset
 
 
 @mlflow.trace
@@ -81,9 +99,9 @@ def main(argv=None):
     if args.suite != "analysis":  # The analysis agent alone has no route or draft.
         graders += [route_followed, state_matches]
     mlflow.set_tracking_uri(os.environ["MLFLOW_TRACKING_URI"])
-    mlflow.set_experiment(f"inventory-{args.suite}")
+    experiment = mlflow.set_experiment(f"inventory-{args.suite}")
     mlflow.langchain.autolog()
-    data = rows(args.suite)
+    data = mlflow_dataset(args.suite, experiment.experiment_id)
     with mlflow.start_run(run_name=args.name):
         for repetition in range(1, args.repeat + 1):
             with mlflow.start_run(run_name=f"{args.name}-{repetition}", nested=True):
