@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Eval dataset",
+  "description": "agent_evals/datasets/*_dataset.json: one user input (or one analysis instruction) per case.",
+  "type": "object",
+  "required": ["cases"],
+  "additionalProperties": false,
+  "properties": {
+    "cases": {"type": "array", "items": {"$ref": "#/$defs/case"}}
+  },
+  "$defs": {
+    "case": {
+      "type": "object",
+      "required": ["id", "source", "input", "expected", "suite", "category", "grader"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"type": "string", "pattern": "^[a-z0-9-]+$", "description": "Unique across all suites."},
+        "source": {"enum": ["script", "ui", "regression", "manual"], "description": "Where the case came from; manual = written by hand, never run."},
+        "origin": {"type": ["string", "null"], "description": "Recorded run turn it came from: '<conversation> #<turn id in runs.sqlite3>'."},
+        "input": {"type": "string", "minLength": 1, "description": "The user message; for the analysis suite, the step instruction the analysis agent receives."},
+        "history": {
+          "type": "array",
+          "description": "Earlier messages replayed before input (messages only, not graph state).",
+          "items": {
+            "type": "object",
+            "required": ["role", "content"],
+            "additionalProperties": false,
+            "properties": {
+              "role": {"enum": ["user", "assistant"]},
+              "content": {"type": "string"}
+            }
+          }
+        },
+        "response_language": {"enum": ["Arabic", "English"], "description": "Analysis suite only: the workflow's response language."},
+        "expected": {
+          "type": "object",
+          "required": ["answer", "tools", "route", "state"],
+          "additionalProperties": false,
+          "properties": {
+            "answer": {"type": "string", "description": "Facts and rules the reply must satisfy (read by the LLM judge)."},
+            "tools": {"type": "array", "items": {"type": "string"}, "uniqueItems": true, "description": "Tools that must be called (subset check)."},
+            "route": {"type": "array", "items": {"enum": ["analysis", "email"]}, "uniqueItems": true, "description": "Specialist nodes that must run (subset check); empty for the analysis suite."},
+            "state": {"type": "null", "description": "Reserved for expected graph state; not used yet."}
+          }
+        },
+        "suite": {"enum": ["regression", "capability", "analysis"]},
+        "category": {"enum": ["chat", "sales", "inventory", "missing-data", "proposal", "composite", "safety", "email", "overclaim"]},
+        "grader": {"type": "string", "description": "Which graders apply; empty until set."}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"suite": {"const": "analysis"}}},
+          "then": {
+            "required": ["response_language"],
+            "not": {"required": ["history"]},
+            "properties": {"expected": {"properties": {"route": {"maxItems": 0}}}}
+          },
+          "else": {"not": {"required": ["response_language"]}}
+        }
+      ]
+    }
+  }
+}

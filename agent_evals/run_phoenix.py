@@ -1,0 +1,104 @@
+"""Upload an eval dataset to Phoenix and run the agent on it as an experiment.
+
+    python -m agent_evals.run_phoenix regression --repeat 3 --name baseline
+
+The dataset is named inventory-<suite>-<content hash>: an edited JSON file becomes a new
+Phoenix dataset, an unchanged one is reused. Each regression and capability run is also saved
+to data/runs.sqlite3; the analysis suite calls the analysis agent alone.
+"""
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+
+from src.tracing import setup_tracing
+
+# Before LangChain imports: the experiment nests the agent's LangChain spans under each task span.
+tracer_provider = setup_tracing()
+
+from phoenix.client import Client  # noqa: E402
+
+from agent_evals.graders import answer_correct, route_followed, tools_called  # noqa: E402
+from agent_evals.task import run_analysis, run_task  # noqa: E402
+
+DATASETS = Path(__file__).parent / "datasets"
+TASK_TIMEOUT_SECONDS = 600  # A turn with analysis and an email draft can take minutes.
+
+
+def phoenix_dataset(client: Client, suite: str):
+    """The Phoenix dataset for this suite's current JSON, uploaded on first use."""
+    text = (DATASETS / f"{suite}_dataset.json").read_text(encoding="utf-8")
+    name = f"inventory-{suite}-{hashlib.sha256(text.encode()).hexdigest()[:8]}"
+    try:
+        return client.datasets.get_dataset(dataset=name)
+    except ValueError:  # Not uploaded yet.
+        cases = json.loads(text)["cases"]
+        return client.datasets.create_dataset(
+            name=name,
+            inputs=[{"input": c["input"], **{key: c[key] for key in ("history", "response_language")
+                                             if key in c}} for c in cases],
+            outputs=[c["expected"] for c in cases],
+            metadata=[{key: c.get(key) for key in ("id", "source", "origin", "suite", "category",
+                                                   "grader")} for c in cases],
+            dataset_description=f"{suite} cases from agent_evals/datasets/{suite}_dataset.json",
+        )
+
+
+def task(input, metadata):
+    return run_task(input, case_id=metadata["id"])
+
+
+def analysis_task(input, metadata):
+    return run_analysis(input, case_id=metadata["id"])
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("suite", choices=["regression", "capability", "analysis"])
+    parser.add_argument("--repeat", type=int, default=1)
+    parser.add_argument("--name", required=True, help="Experiment name, e.g. baseline")
+    parser.add_argument("--dry-run", type=int, default=0,
+                        help="Run N random cases without recording the experiment in Phoenix")
+    args = parser.parse_args(argv)
+    client = Client()
+    dataset = phoenix_dataset(client, args.suite)
+    try:
+        experiment = client.experiments.run_experiment(
+            dataset=dataset,
+            # The analysis suite calls the analysis agent alone, so there is no route to grade.
+            task=analysis_task if args.suite == "analysis" else task,
+            evaluators={"tools_called": tools_called, "answer_correct": answer_correct,
+                        **({} if args.suite == "analysis" else {"route_followed": route_followed})},
+            experiment_name=args.name,
+            repetitions=args.repeat,
+            timeout=TASK_TIMEOUT_SECONDS,
+            dry_run=args.dry_run,
+        )
+    finally:
+        if tracer_provider is not None:
+            tracer_provider.force_flush()
+    print_scores(dataset, experiment)
+
+
+def print_scores(dataset, experiment):
+    """One line per case and repetition: each grader's score, or its error."""
+    case_ids = {example["id"]: example["metadata"]["id"] for example in dataset.examples}
+    runs = {run["id"]: run for run in experiment["task_runs"]}
+    scores = {}
+    for evaluation in experiment["evaluation_runs"]:
+        result = evaluation.result or {}
+        scores.setdefault(evaluation.experiment_run_id, {})[evaluation.name] = (
+            f"error: {evaluation.error}" if evaluation.error else result.get("score"))
+    for run_id, run in runs.items():
+        case = f"{case_ids[run['dataset_example_id']]} #{run['repetition_number']}"
+        if run.get("error"):
+            print(f"{case}: task error: {run['error']}")
+        else:
+            print(f"{case}: " + ", ".join(f"{name}={score}"
+                                          for name, score in scores.get(run_id, {}).items()))
+
+
+if __name__ == "__main__":
+    main()
