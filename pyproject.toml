@@ -25,6 +25,7 @@ dependencies = [
     "pydantic-settings>=2.7,<3",
     "arize-phoenix-client>=3.5,<4",
     "openevals>=0.2,<0.3",
+    "mlflow>=3.3,<4",
 ]
 
 [project.optional-dependencies]
