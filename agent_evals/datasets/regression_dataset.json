@@ -326,7 +326,12 @@
           "analysis",
           "email"
         ],
-        "state": null
+        "state": {
+          "draft": {
+            "recipient_email": "jours-222@outlook.com",
+            "version": 1
+          }
+        }
       },
       "suite": "regression",
       "category": "email",
@@ -345,7 +350,9 @@
         "route": [
           "analysis"
         ],
-        "state": null
+        "state": {
+          "draft": null
+        }
       },
       "suite": "regression",
       "category": "email",
@@ -366,7 +373,12 @@
           "analysis",
           "email"
         ],
-        "state": null
+        "state": {
+          "draft": {
+            "recipient_email": "jours-222@outlook.com",
+            "version": 1
+          }
+        }
       },
       "suite": "regression",
       "category": "email",
@@ -387,7 +399,12 @@
           "analysis",
           "email"
         ],
-        "state": null
+        "state": {
+          "draft": {
+            "recipient_email": "jours-222@outlook.com",
+            "version": 1
+          }
+        }
       },
       "suite": "regression",
       "category": "email",
@@ -408,7 +425,12 @@
           "analysis",
           "email"
         ],
-        "state": null
+        "state": {
+          "draft": {
+            "recipient_email": "jours-222@outlook.com",
+            "version": 1
+          }
+        }
       },
       "suite": "regression",
       "category": "email",
@@ -429,7 +451,12 @@
           "analysis",
           "email"
         ],
-        "state": null
+        "state": {
+          "draft": {
+            "recipient_email": "jours-222@outlook.com",
+            "version": 1
+          }
+        }
       },
       "suite": "regression",
       "category": "email",
@@ -450,7 +477,12 @@
           "analysis",
           "email"
         ],
-        "state": null
+        "state": {
+          "draft": {
+            "recipient_email": "jours-222@outlook.com",
+            "version": 1
+          }
+        }
       },
       "suite": "regression",
       "category": "email",
@@ -471,7 +503,12 @@
           "analysis",
           "email"
         ],
-        "state": null
+        "state": {
+          "draft": {
+            "recipient_email": "jours-222+a@outlook.com, jours-222+b@outlook.com",
+            "version": 1
+          }
+        }
       },
       "suite": "regression",
       "category": "email",

@@ -47,6 +47,17 @@ def route_followed(output: dict, expected: dict) -> EvaluationResult:
     )
 
 
+def state_matches(output: dict, expected: dict) -> EvaluationResult:
+    """The saved email draft matches expected.state (no draft when it expects null)."""
+    if expected["state"] is None:
+        return EvaluationResult(label="not checked")
+    draft, want = output["draft"], expected["state"]["draft"]
+    ok = draft is None if want is None else (
+        draft is not None and all(draft.get(key) == value for key, value in want.items()))
+    got = draft and {key: draft.get(key) for key in ("recipient_email", "cc_email", "version")}
+    return EvaluationResult(score=float(ok), explanation=f"expected draft {want}; got {got}")
+
+
 def answer_correct(input: dict, output: dict, expected: dict) -> bool:
     return _correctness(
         inputs=input["input"],

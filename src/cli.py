@@ -3,6 +3,8 @@
 import argparse
 import asyncio
 
+from dotenv import load_dotenv
+
 from src.logs import configure_logging
 from src.tracing import setup_tracing
 
@@ -21,6 +23,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Run the inventory planning agent.")
     parser.add_argument("prompt", help="Question or task for the agent")
     args = parser.parse_args()
+    load_dotenv()
     tracer_provider = setup_tracing()
 
     from langgraph.errors import GraphRecursionError
@@ -34,8 +37,7 @@ def main() -> None:
             1, "Agent reached its step limit. Narrow the task or raise AGENT_RECURSION_LIMIT.\n"
         )
     finally:
-        if tracer_provider is not None:
-            tracer_provider.force_flush()
+        tracer_provider.force_flush()
 
 
 if __name__ == "__main__":

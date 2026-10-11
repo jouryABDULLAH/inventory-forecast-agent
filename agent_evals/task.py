@@ -11,6 +11,7 @@ from uuid import uuid4
 
 from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.checkpoint.memory import InMemorySaver
+from openinference.instrumentation import using_attributes
 
 from regression.regress import outcome
 from src.agents.analysis import analysis_agent
@@ -34,9 +35,12 @@ def run_task(input: dict, case_id: str = "case") -> dict:
     """
     history = [HumanMessage(m["content"]) if m["role"] == "user" else AIMessage(m["content"])
                for m in input.get("history") or []]
-    config = {"configurable": {"thread_id": f"eval-{case_id}-{uuid4().hex[:8]}"}}
-    result = record_turn(_graph(), {"messages": [*history, HumanMessage(input["input"])]}, config,
-                         user_text=input["input"], source="eval")
+    thread_id = f"eval-{case_id}-{uuid4().hex[:8]}"
+    config = {"configurable": {"thread_id": thread_id}}
+    # The same session and case tags for every tracing backend.
+    with using_attributes(session_id=thread_id, metadata={"case_id": case_id}, tags=["eval"]):
+        result = record_turn(_graph(), {"messages": [*history, HumanMessage(input["input"])]},
+                             config, user_text=input["input"], source="eval")
     with closing(connect()) as connection:
         tools = [tool for (tool,) in connection.execute(
             "SELECT tool FROM tool_calls WHERE turn_id = ? ORDER BY id", (result["turn_id"],))]
@@ -74,9 +78,12 @@ def run_analysis(input: dict, case_id: str = "case") -> dict:
         "email_result": None,
         "result_history": [],
     }
-    config = {"configurable": {"thread_id": f"eval-analysis-{case_id}-{uuid4().hex[:8]}"}}
-    result = _analysis().invoke({"messages": [
-        HumanMessage(instruction), HumanMessage(json.dumps(context, ensure_ascii=False))]}, config)
+    thread_id = f"eval-analysis-{case_id}-{uuid4().hex[:8]}"
+    config = {"configurable": {"thread_id": thread_id}}
+    with using_attributes(session_id=thread_id, metadata={"case_id": case_id}, tags=["eval"]):
+        result = _analysis().invoke({"messages": [
+            HumanMessage(instruction), HumanMessage(json.dumps(context, ensure_ascii=False))]},
+            config)
     report = result["structured_response"]
     return {"answer": report.summary, "status": report.status, "question": report.question,
             "messages": result["messages"],

@@ -1,54 +1,65 @@
-"""Phoenix tracing setup shared by application entry points.
+"""OpenTelemetry tracing for any OTLP backend: Phoenix, Langfuse, MLflow or Opik.
 
-Call setup_tracing() before importing LangChain, LangGraph, or src.graph.
-Importing this module alone does not enable tracing.
+Instrumentation is the same for every backend; TRACE_BACKEND only picks the exporter's endpoint
+and headers. Call setup_tracing() before the graph is built (the instrumentor patches LangChain's
+callback manager, so graphs invoked afterwards are traced). Entry points load .env themselves.
 """
 
-import logging
+import base64
 import os
-import socket
 from functools import cache
-from typing import TYPE_CHECKING
-from urllib.parse import urlparse
 
-if TYPE_CHECKING:
-    from phoenix.otel import TracerProvider
-
-
-logger = logging.getLogger(__name__)
+from openinference.instrumentation.langchain import LangChainInstrumentor
+from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+from opentelemetry.sdk.resources import Resource
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import BatchSpanProcessor
 
 
-def _reachable(endpoint: str) -> bool:
-    """Whether something accepts connections at the collector's host and port."""
-    parsed = urlparse(endpoint if "//" in endpoint else f"//{endpoint}")
-    port = parsed.port or (443 if parsed.scheme == "https" else 6006)
-    try:
-        with socket.create_connection((parsed.hostname or "localhost", port), timeout=1):
-            return True
-    except OSError:
-        return False
+def _exporter() -> OTLPSpanExporter:
+    backend = os.getenv("TRACE_BACKEND", "phoenix")
+    if backend == "phoenix":
+        base = os.getenv("PHOENIX_COLLECTOR_ENDPOINT", "http://localhost:6006").rstrip("/")
+        headers = {}
+        if key := os.getenv("PHOENIX_API_KEY"):
+            headers["authorization"] = f"Bearer {key}"
+        return OTLPSpanExporter(endpoint=f"{base}/v1/traces", headers=headers)
+    if backend == "langfuse":
+        base = os.environ["LANGFUSE_HOST"].rstrip("/")
+        token = base64.b64encode(
+            f"{os.environ['LANGFUSE_PUBLIC_KEY']}:{os.environ['LANGFUSE_SECRET_KEY']}".encode()
+        ).decode()
+        return OTLPSpanExporter(endpoint=f"{base}/api/public/otel/v1/traces",
+                                headers={"Authorization": f"Basic {token}"})
+    if backend == "mlflow":
+        base = os.environ["MLFLOW_TRACKING_URI"].rstrip("/")
+        headers = {}
+        if experiment := os.getenv("MLFLOW_EXPERIMENT_ID"):
+            headers["x-mlflow-experiment-id"] = experiment
+        return OTLPSpanExporter(endpoint=f"{base}/v1/traces", headers=headers)
+    if backend == "opik":
+        # Local Opik serves its API under /api; Comet cloud is https://www.comet.com/opik/api.
+        base = os.getenv("OPIK_URL_OVERRIDE", "http://localhost:5173/api").rstrip("/")
+        headers = {"projectName": os.getenv("OPIK_PROJECT_NAME", "inventory-agent")}
+        if key := os.getenv("OPIK_API_KEY"):
+            headers["Authorization"] = key
+        if workspace := os.getenv("OPIK_WORKSPACE"):
+            headers["Comet-Workspace"] = workspace
+        return OTLPSpanExporter(endpoint=f"{base}/v1/private/otel/v1/traces", headers=headers)
+    raise ValueError(f"unknown TRACE_BACKEND: {backend!r}")
 
 
 @cache
-def setup_tracing() -> "TracerProvider | None":
-    """Register Phoenix once and reuse its provider on subsequent startup calls.
+def setup_tracing() -> TracerProvider:
+    """Instrument LangChain once and export its spans to TRACE_BACKEND (default phoenix).
 
-    Set PHOENIX_COLLECTOR_ENDPOINT and, if required, PHOENIX_API_KEY in
-    the environment or .env. Existing environment variables take precedence.
-    Returns None, with tracing off for this run, when Phoenix is not reachable at startup.
+    Spans are batched in the background; an unreachable backend drops them without affecting
+    the agent. Call force_flush() on the returned provider before a CLI run exits.
     """
-    from dotenv import load_dotenv
-
-    load_dotenv()
-    endpoint = os.getenv("PHOENIX_COLLECTOR_ENDPOINT", "http://localhost:6006")
-    if not _reachable(endpoint):
-        logger.warning("Phoenix is not reachable at %s; tracing is off. Start Phoenix and "
-                       "restart to trace.", endpoint)
-        return None
-    from phoenix.otel import register
-
-    return register(
-        project_name=os.getenv("PHOENIX_PROJECT_NAME", "inventory-agent"),
-        auto_instrument=True,
-        batch=True,
-    )  # type: ignore
+    provider = TracerProvider(resource=Resource.create({
+        "service.name": os.getenv("SERVICE_NAME", "inventory-agent"),
+        "openinference.project.name": os.getenv("PHOENIX_PROJECT_NAME", "inventory-agent"),
+    }))
+    provider.add_span_processor(BatchSpanProcessor(_exporter()))
+    LangChainInstrumentor().instrument(tracer_provider=provider)
+    return provider

@@ -12,14 +12,18 @@ import hashlib
 import json
 from pathlib import Path
 
+from dotenv import load_dotenv
+
 from src.tracing import setup_tracing
 
-# Before LangChain imports: the experiment nests the agent's LangChain spans under each task span.
+# Before the graders import: the judge reads JUDGE_MODEL and the gateway settings from the environment.
+load_dotenv()
+# Before the graph is built: the experiment nests the agent's LangChain spans under each task span.
 tracer_provider = setup_tracing()
 
 from phoenix.client import Client  # noqa: E402
 
-from agent_evals.graders import answer_correct, route_followed, tools_called  # noqa: E402
+from agent_evals.graders import answer_correct, route_followed, state_matches, tools_called  # noqa: E402
 from agent_evals.task import run_analysis, run_task  # noqa: E402
 
 DATASETS = Path(__file__).parent / "datasets"
@@ -70,15 +74,15 @@ def main(argv=None):
             # The analysis suite calls the analysis agent alone, so there is no route to grade.
             task=analysis_task if args.suite == "analysis" else task,
             evaluators={"tools_called": tools_called, "answer_correct": answer_correct,
-                        **({} if args.suite == "analysis" else {"route_followed": route_followed})},
+                        **({} if args.suite == "analysis" else {"route_followed": route_followed,
+                                                                "state_matches": state_matches})},
             experiment_name=args.name,
             repetitions=args.repeat,
             timeout=TASK_TIMEOUT_SECONDS,
             dry_run=args.dry_run,
         )
     finally:
-        if tracer_provider is not None:
-            tracer_provider.force_flush()
+        tracer_provider.force_flush()
     print_scores(dataset, experiment)
 
 

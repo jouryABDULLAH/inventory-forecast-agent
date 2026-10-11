@@ -48,8 +48,11 @@ MARKDOWN.inline.ruler.before("html_inline", "plain_br", _line_break)
 @cache
 def get_agent():
     global TRACER_PROVIDER
+    from dotenv import load_dotenv
+
     from src.tracing import setup_tracing
 
+    load_dotenv()
     TRACER_PROVIDER = setup_tracing()
     from langgraph.checkpoint.memory import InMemorySaver
     from src.graph import build_graph

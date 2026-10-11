@@ -40,7 +40,27 @@
             "answer": {"type": "string", "description": "Facts and rules the reply must satisfy (read by the LLM judge)."},
             "tools": {"type": "array", "items": {"type": "string"}, "uniqueItems": true, "description": "Tools that must be called (subset check)."},
             "route": {"type": "array", "items": {"enum": ["analysis", "email"]}, "uniqueItems": true, "description": "Specialist nodes that must run (subset check); empty for the analysis suite."},
-            "state": {"type": "null", "description": "Reserved for expected graph state; not used yet."}
+            "state": {
+              "description": "Expected state after the turn; null = not checked.",
+              "oneOf": [
+                {"type": "null"},
+                {
+                  "type": "object",
+                  "required": ["draft"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "draft": {
+                      "description": "null = no draft may exist; otherwise fields the saved draft must have.",
+                      "oneOf": [
+                        {"type": "null"},
+                        {"type": "object", "minProperties": 1,
+                         "properties": {"recipient_email": {"type": "string"}, "cc_email": {"type": ["string", "null"]}, "version": {"type": "integer"}}}
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
           }
         },
         "suite": {"enum": ["regression", "capability", "analysis"]},

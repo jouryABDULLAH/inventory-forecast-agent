@@ -16,11 +16,14 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 os.chdir(ROOT)  # OAuth file paths are relative to the project root.
 
+from dotenv import load_dotenv  # noqa: E402
+
 from src.logs import configure_logging  # noqa: E402
 from src.tracing import setup_tracing  # noqa: E402
 
 configure_logging()
-tracer_provider = setup_tracing()  # Must run before LangChain, LangGraph, or src.graph imports.
+load_dotenv()
+tracer_provider = setup_tracing()  # Must run before the graph is built.
 
 from langchain_core.messages import AIMessage  # noqa: E402
 from langgraph.checkpoint.memory import InMemorySaver  # noqa: E402
@@ -107,5 +110,4 @@ if __name__ == "__main__":
     try:
         main()
     finally:
-        if tracer_provider is not None:
-            tracer_provider.force_flush()
+        tracer_provider.force_flush()
