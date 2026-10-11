@@ -44,3 +44,4 @@ data/
 regression/reports/
 debug.log
 infra/litellm/body.json
+mlflow.db
