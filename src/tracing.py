@@ -25,7 +25,7 @@ def _exporter() -> OTLPSpanExporter:
             headers["authorization"] = f"Bearer {key}"
         return OTLPSpanExporter(endpoint=f"{base}/v1/traces", headers=headers)
     if backend == "langfuse":
-        base = os.environ["LANGFUSE_HOST"].rstrip("/")
+        base = os.environ["LANGFUSE_BASE_URL"].rstrip("/")
         token = base64.b64encode(
             f"{os.environ['LANGFUSE_PUBLIC_KEY']}:{os.environ['LANGFUSE_SECRET_KEY']}".encode()
         ).decode()

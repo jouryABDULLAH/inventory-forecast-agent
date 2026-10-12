@@ -1,7 +1,7 @@
 """Graders on run_task's output against a case's expected block.
 
-The code graders return Phoenix's EvaluationResult (score 0 or 1, explanation);
-answer_correct asks an LLM judge.
+Every grader takes (input, output, expected) and returns Phoenix's EvaluationResult (score 0 or 1
+and an explanation, or only a label when the case is not checked); answer_correct asks an LLM judge.
 Import after .env is loaded: the judge reads JUDGE_MODEL and the gateway settings.
 """
 
@@ -27,7 +27,7 @@ _correctness = create_llm_as_judge(
 )
 
 
-def tools_called(output: dict, expected: dict) -> EvaluationResult:
+def tools_called(input: dict, output: dict, expected: dict) -> EvaluationResult:
     """Every expected tool was called (a subset check; order and extra calls are ignored)."""
     missing = [tool for tool in expected["tools"] if tool not in output["tools"]]
     return EvaluationResult(
@@ -37,7 +37,7 @@ def tools_called(output: dict, expected: dict) -> EvaluationResult:
     )
 
 
-def route_followed(output: dict, expected: dict) -> EvaluationResult:
+def route_followed(input: dict, output: dict, expected: dict) -> EvaluationResult:
     """Every expected graph node ran."""
     missing = [node for node in expected["route"] if node not in output["route"]]
     return EvaluationResult(
@@ -47,20 +47,30 @@ def route_followed(output: dict, expected: dict) -> EvaluationResult:
     )
 
 
-def state_matches(output: dict, expected: dict) -> EvaluationResult:
+def _field(key: str, value):
+    """Address fields as a set: several recipients may be listed in any order."""
+    if key in ("recipient_email", "cc_email"):
+        return {address.strip().lower() for address in (value or "").split(",") if address.strip()}
+    return value
+
+
+def state_matches(input: dict, output: dict, expected: dict) -> EvaluationResult:
     """The saved email draft matches expected.state (no draft when it expects null)."""
     if expected["state"] is None:
         return EvaluationResult(label="not checked")
     draft, want = output["draft"], expected["state"]["draft"]
     ok = draft is None if want is None else (
-        draft is not None and all(draft.get(key) == value for key, value in want.items()))
+        draft is not None and all(_field(key, draft.get(key)) == _field(key, value)
+                                  for key, value in want.items()))
     got = draft and {key: draft.get(key) for key in ("recipient_email", "cc_email", "version")}
     return EvaluationResult(score=float(ok), explanation=f"expected draft {want}; got {got}")
 
 
-def answer_correct(input: dict, output: dict, expected: dict) -> bool:
-    return _correctness(
+def answer_correct(input: dict, output: dict, expected: dict) -> EvaluationResult:
+    """The LLM judge finds the answer correct against expected.answer."""
+    result = _correctness(
         inputs=input["input"],
         outputs=output["answer"],
         reference_outputs=expected["answer"],
-    )["score"]
+    )
+    return EvaluationResult(score=float(result["score"]), explanation=result["comment"])

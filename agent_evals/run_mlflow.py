@@ -77,10 +77,7 @@ def as_scorer(grader):
     """Adapt a shared grader; a "not checked" result (no score) records nothing."""
     @scorer(name=grader.__name__)
     def wrapped(inputs, outputs, expectations):
-        expected = {"state": None, **expectations}
-        if grader is answer_correct:
-            return answer_correct(inputs, outputs, expected)
-        result = grader(outputs, expected)
+        result = grader(inputs, outputs, {"state": None, **expectations})
         if "score" not in result:
             return None
         return Feedback(value=result["score"], rationale=result.get("explanation"))
@@ -101,6 +98,7 @@ def main(argv=None):
     mlflow.set_tracking_uri(os.environ["MLFLOW_TRACKING_URI"])
     experiment = mlflow.set_experiment(f"inventory-{args.suite}")
     mlflow.langchain.autolog()
+    
     data = mlflow_dataset(args.suite, experiment.experiment_id)
     with mlflow.start_run(run_name=args.name):
         for repetition in range(1, args.repeat + 1):

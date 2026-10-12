@@ -26,6 +26,8 @@ dependencies = [
     "arize-phoenix-client>=3.5,<4",
     "openevals>=0.2,<0.3",
     "mlflow>=3.3,<4",
+    "opik>=1,<2",
+    "langfuse>=4.17.0",
 ]
 
 [project.optional-dependencies]

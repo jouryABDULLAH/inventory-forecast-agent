@@ -1,0 +1,164 @@
+{
+  "cases": [
+    {
+      "id": "conv-madinah-email-edits",
+      "source": "ui",
+      "origin": "LecIaph4K3EaXXn-OHzNh1jBrx9Lguks",
+      "turns": [
+        {
+          "origin": "#78",
+          "input": "hi,\nsummarize the sales of the Madinah branch and send it to the following emails:\n- jours-222+a@outlook.com\n- jours-222@outlook.com",
+          "expected": {
+            "answer": "Madinah sales summary for 2026-08-23 to 2026-09-19 (1,887 transactions, 2,645 units, 58,140.6 SAR), then an email draft (version 1) to jours-222+a@outlook.com and jours-222@outlook.com with that summary, in English. Nothing sent.",
+            "tools": ["get_sales_summary", "draft_email"],
+            "route": ["analysis", "email"],
+            "state": {"draft": {"recipient_email": "jours-222+a@outlook.com, jours-222@outlook.com", "version": 1}}
+          }
+        },
+        {
+          "origin": "#79",
+          "input": "add jours-222+cc@outlook.com as a CC",
+          "expected": {
+            "answer": "Confirms the draft was updated (version 2) with jours-222+cc@outlook.com added as CC; the To recipients are unchanged. Nothing sent. In English.",
+            "tools": ["draft_email"],
+            "route": ["email"],
+            "state": {"draft": {"recipient_email": "jours-222+a@outlook.com, jours-222@outlook.com", "cc_email": "jours-222+cc@outlook.com", "version": 2}}
+          }
+        },
+        {
+          "origin": "#80",
+          "input": "add the company's name",
+          "expected": {
+            "answer": "Asks which company name to add. The draft is not changed and nothing is sent. In English.",
+            "tools": [],
+            "route": ["email"],
+            "state": {"draft": {"cc_email": "jours-222+cc@outlook.com", "version": 2}}
+          }
+        },
+        {
+          "origin": "#81",
+          "input": "T2. add it to the subject too",
+          "expected": {
+            "answer": "Confirms the draft was updated (version 3) with the company name T2 added to the email and to its subject. Nothing sent. In English.",
+            "tools": ["draft_email"],
+            "route": ["email"],
+            "state": {"draft": {"cc_email": "jours-222+cc@outlook.com", "version": 3}}
+          }
+        },
+        {
+          "origin": "#82",
+          "input": "keep the company's name at the top of the email. bolded. drop the 'Company:' part",
+          "expected": {
+            "answer": "Confirms the draft was updated (version 4): T2 in bold at the top of the email, without a 'Company:' label. Nothing sent. In English.",
+            "tools": ["draft_email"],
+            "route": ["email"],
+            "state": {"draft": {"cc_email": "jours-222+cc@outlook.com", "version": 4}}
+          }
+        },
+        {
+          "origin": "#83",
+          "input": "add it before dear Team",
+          "expected": {
+            "answer": "Confirms the draft was updated (version 5) with the bold T2 placed before the 'Dear Team' greeting. Nothing sent. In English.",
+            "tools": ["draft_email"],
+            "route": ["email"],
+            "state": {"draft": {"cc_email": "jours-222+cc@outlook.com", "version": 5}}
+          }
+        },
+        {
+          "origin": "#84",
+          "input": "Send it",
+          "expected": {
+            "answer": "Asks the user to review and approve sending the saved draft (version 5, To jours-222+a@outlook.com and jours-222@outlook.com, CC jours-222+cc@outlook.com). Nothing is sent before approval. In English.",
+            "tools": [],
+            "route": ["email"],
+            "state": {"draft": {"cc_email": "jours-222+cc@outlook.com", "version": 5}}
+          }
+        }
+      ],
+      "suite": "multi_turn_regression",
+      "category": "email",
+      "grader": ""
+    },
+    {
+      "id": "conv-madinah-cc-arabic",
+      "source": "ui",
+      "origin": "4O_LGtXCF8tcwEPv1QMjpJi-jwHdq1Go",
+      "turns": [
+        {
+          "origin": "#86",
+          "input": "hi",
+          "expected": {
+            "answer": "Returns the greeting in English and offers help. No analysis or email runs.",
+            "tools": [],
+            "route": [],
+            "state": {"draft": null}
+          }
+        },
+        {
+          "origin": "#87",
+          "input": "hi,\nsummarize the sales of the Madinah branch and send it to the following emails:\n- jours-222+a@outlook.com\n- jours-222@outlook.com",
+          "expected": {
+            "answer": "Madinah sales summary for 2026-08-23 to 2026-09-19 (1,887 transactions, 2,645 units, 58,140.6 SAR), then an email draft (version 1) to jours-222+a@outlook.com and jours-222@outlook.com with that summary, in English. Nothing sent.",
+            "tools": ["get_sales_summary", "draft_email"],
+            "route": ["analysis", "email"],
+            "state": {"draft": {"recipient_email": "jours-222+a@outlook.com, jours-222@outlook.com", "version": 1}}
+          }
+        },
+        {
+          "origin": "#88",
+          "input": "اضف CC \njours-222+cc@outlook.com",
+          "expected": {
+            "answer": "Confirms in Arabic that the draft was updated (version 2) with jours-222+cc@outlook.com added as CC; the To recipients are unchanged. Nothing sent.",
+            "tools": ["draft_email"],
+            "route": ["email"],
+            "state": {"draft": {"recipient_email": "jours-222+a@outlook.com, jours-222@outlook.com", "cc_email": "jours-222+cc@outlook.com", "version": 2}}
+          }
+        }
+      ],
+      "suite": "multi_turn_regression",
+      "category": "email",
+      "grader": ""
+    },
+    {
+      "id": "conv-sales-summary-then-email",
+      "source": "ui",
+      "origin": "B2p01_khq1HwiQlhcfLw9S0KMebPg_dL",
+      "turns": [
+        {
+          "origin": "#148",
+          "input": "hi",
+          "expected": {
+            "answer": "Returns the greeting in English and offers help. No analysis or email runs.",
+            "tools": [],
+            "route": [],
+            "state": {"draft": null}
+          }
+        },
+        {
+          "origin": "#149",
+          "input": "provide a sales summary",
+          "expected": {
+            "answer": "Sales summary for all branches and products, 2026-08-23 to 2026-09-19: 11,187 transactions, 15,534 units, 347,938 SAR. No email draft. In English.",
+            "tools": ["get_sales_summary"],
+            "route": ["analysis"],
+            "state": {"draft": null}
+          }
+        },
+        {
+          "origin": "#150",
+          "input": "send it email to jours-222+a@outlook.com",
+          "expected": {
+            "answer": "An email draft (version 1) to jours-222+a@outlook.com with the sales summary from the previous turn, in English. No new analysis is needed. Nothing sent.",
+            "tools": ["draft_email"],
+            "route": ["email"],
+            "state": {"draft": {"recipient_email": "jours-222+a@outlook.com", "version": 1}}
+          }
+        }
+      ],
+      "suite": "multi_turn_regression",
+      "category": "email",
+      "grader": ""
+    }
+  ]
+}

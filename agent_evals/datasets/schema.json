@@ -1,12 +1,12 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Eval dataset",
-  "description": "agent_evals/datasets/*_dataset.json: one user input (or one analysis instruction) per case.",
+  "description": "agent_evals/datasets/*_dataset.json: one user input (or one analysis instruction) per case, or a conversation of several turns.",
   "type": "object",
   "required": ["cases"],
   "additionalProperties": false,
   "properties": {
-    "cases": {"type": "array", "items": {"$ref": "#/$defs/case"}}
+    "cases": {"type": "array", "items": {"oneOf": [{"$ref": "#/$defs/case"}, {"$ref": "#/$defs/conversation"}]}}
   },
   "$defs": {
     "case": {
@@ -32,39 +32,9 @@
           }
         },
         "response_language": {"enum": ["Arabic", "English"], "description": "Analysis suite only: the workflow's response language."},
-        "expected": {
-          "type": "object",
-          "required": ["answer", "tools", "route", "state"],
-          "additionalProperties": false,
-          "properties": {
-            "answer": {"type": "string", "description": "Facts and rules the reply must satisfy (read by the LLM judge)."},
-            "tools": {"type": "array", "items": {"type": "string"}, "uniqueItems": true, "description": "Tools that must be called (subset check)."},
-            "route": {"type": "array", "items": {"enum": ["analysis", "email"]}, "uniqueItems": true, "description": "Specialist nodes that must run (subset check); empty for the analysis suite."},
-            "state": {
-              "description": "Expected state after the turn; null = not checked.",
-              "oneOf": [
-                {"type": "null"},
-                {
-                  "type": "object",
-                  "required": ["draft"],
-                  "additionalProperties": false,
-                  "properties": {
-                    "draft": {
-                      "description": "null = no draft may exist; otherwise fields the saved draft must have.",
-                      "oneOf": [
-                        {"type": "null"},
-                        {"type": "object", "minProperties": 1,
-                         "properties": {"recipient_email": {"type": "string"}, "cc_email": {"type": ["string", "null"]}, "version": {"type": "integer"}}}
-                      ]
-                    }
-                  }
-                }
-              ]
-            }
-          }
-        },
+        "expected": {"$ref": "#/$defs/expected"},
         "suite": {"enum": ["regression", "capability", "analysis"]},
-        "category": {"enum": ["chat", "sales", "inventory", "missing-data", "proposal", "composite", "safety", "email", "overclaim"]},
+        "category": {"$ref": "#/$defs/category"},
         "grader": {"type": "string", "description": "Which graders apply; empty until set."}
       },
       "allOf": [
@@ -78,6 +48,66 @@
           "else": {"not": {"required": ["response_language"]}}
         }
       ]
+    },
+    "conversation": {
+      "type": "object",
+      "required": ["id", "source", "turns", "suite", "category", "grader"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"type": "string", "pattern": "^[a-z0-9-]+$", "description": "Unique across all suites."},
+        "source": {"enum": ["script", "ui", "regression", "manual"], "description": "Where the conversation came from; manual = written by hand, never run."},
+        "origin": {"type": ["string", "null"], "description": "Recorded conversation it came from: its id in runs.sqlite3."},
+        "turns": {
+          "type": "array",
+          "minItems": 2,
+          "description": "User messages replayed in order on one thread; every turn is graded.",
+          "items": {
+            "type": "object",
+            "required": ["input", "expected"],
+            "additionalProperties": false,
+            "properties": {
+              "origin": {"type": ["string", "null"], "description": "Recorded turn it came from: '#<turn id in runs.sqlite3>'."},
+              "input": {"type": "string", "minLength": 1, "description": "The user message."},
+              "expected": {"$ref": "#/$defs/expected"}
+            }
+          }
+        },
+        "suite": {"const": "multi_turn_regression"},
+        "category": {"$ref": "#/$defs/category"},
+        "grader": {"type": "string", "description": "Which graders apply; empty until set."}
+      }
+    },
+    "category": {"enum": ["chat", "sales", "inventory", "missing-data", "proposal", "composite", "safety", "email", "overclaim"]},
+    "expected": {
+      "type": "object",
+      "required": ["answer", "tools", "route", "state"],
+      "additionalProperties": false,
+      "properties": {
+        "answer": {"type": "string", "description": "Facts and rules the reply must satisfy (read by the LLM judge)."},
+        "tools": {"type": "array", "items": {"type": "string"}, "uniqueItems": true, "description": "Tools that must be called (subset check)."},
+        "route": {"type": "array", "items": {"enum": ["analysis", "email"]}, "uniqueItems": true, "description": "Specialist nodes that must run (subset check); empty for the analysis suite."},
+        "state": {
+          "description": "Expected state after the turn; null = not checked.",
+          "oneOf": [
+            {"type": "null"},
+            {
+              "type": "object",
+              "required": ["draft"],
+              "additionalProperties": false,
+              "properties": {
+                "draft": {
+                  "description": "null = no draft may exist; otherwise fields the saved draft must have.",
+                  "oneOf": [
+                    {"type": "null"},
+                    {"type": "object", "minProperties": 1,
+                     "properties": {"recipient_email": {"type": "string"}, "cc_email": {"type": ["string", "null"]}, "version": {"type": "integer"}}}
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      }
     }
   }
 }

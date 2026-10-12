@@ -1,4 +1,4 @@
-"""Run one dataset case through the real agent; platform-neutral.
+"""Run one dataset case through the real agent; platform-agnostic.
 
 Import after tracing is set up: this imports LangChain and src.graph.
 Each run is saved to data/runs.sqlite3 (source="eval") like a UI turn.
@@ -27,7 +27,12 @@ def _graph():
 
 
 def run_task(input: dict, case_id: str = "case") -> dict:
-    """input: {"input": user message, "history": optional earlier [{"role", "content"}]}.
+    """input: {
+        "input": user message, 
+        "history": optional earlier [
+            {"role", "content"}
+        ]
+    }.
 
     Returns the reply, the full message list, and what ran. The specialists' tool calls are not
     in the message list (only their final reply is), so "tools" lists them from the recorder.
