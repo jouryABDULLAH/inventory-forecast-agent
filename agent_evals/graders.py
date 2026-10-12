@@ -9,7 +9,8 @@ import os
 
 from langchain_groq import ChatGroq
 from openevals.llm import create_llm_as_judge
-from openevals.prompts import CORRECTNESS_PROMPT
+from openevals.prompts import (
+    CORRECTNESS_PROMPT, KNOWLEDGE_RETENTION_PROMPT, TASK_COMPLETION_PROMPT)
 from phoenix.client.resources.experiments.types import ExperimentEvaluation as EvaluationResult
 
 judge_model = ChatGroq(
@@ -25,6 +26,26 @@ _correctness = create_llm_as_judge(
     judge=judge_model,
     feedback_key="correctness",
 )
+_retention = create_llm_as_judge(
+    prompt=KNOWLEDGE_RETENTION_PROMPT,
+    judge=judge_model,
+    feedback_key="knowledge_retention",
+)
+_completion = create_llm_as_judge(
+    prompt=TASK_COMPLETION_PROMPT,
+    judge=judge_model,
+    feedback_key="task_completion",
+)
+
+
+def _transcript(messages: list[dict]) -> str:
+    return "\n\n".join(f"{m['role']}: {m['content']}" for m in messages)
+
+
+def _conversation(input: dict, output: dict) -> str:
+    return _transcript([message for text, turn in zip(input["turns"], output["turns"])
+                        for message in ({"role": "user", "content": text},
+                                        {"role": "assistant", "content": turn["answer"]})])
 
 
 def tools_called(input: dict, output: dict, expected: dict) -> EvaluationResult:
@@ -67,10 +88,24 @@ def state_matches(input: dict, output: dict, expected: dict) -> EvaluationResult
 
 
 def answer_correct(input: dict, output: dict, expected: dict) -> EvaluationResult:
-    """The LLM judge finds the answer correct against expected.answer."""
+    """The LLM judge finds the answer correct against expected.answer, given any earlier messages."""
+    history = input.get("history")
     result = _correctness(
-        inputs=input["input"],
+        inputs=_transcript([*history, {"role": "user", "content": input["input"]}])
+        if history else input["input"],
         outputs=output["answer"],
         reference_outputs=expected["answer"],
     )
+    return EvaluationResult(score=float(result["score"]), explanation=result["comment"])
+
+
+def knowledge_retained(input: dict, output: dict, expected: dict) -> EvaluationResult:
+    """Conversation grader: the agent kept and applied what earlier turns established."""
+    result = _retention(outputs=_conversation(input, output))
+    return EvaluationResult(score=float(result["score"]), explanation=result["comment"])
+
+
+def requests_completed(input: dict, output: dict, expected: dict) -> EvaluationResult:
+    """Conversation grader: every user request in the conversation was fully completed."""
+    result = _completion(outputs=_conversation(input, output))
     return EvaluationResult(score=float(result["score"]), explanation=result["comment"])

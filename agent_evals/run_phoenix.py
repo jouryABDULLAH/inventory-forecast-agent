@@ -6,7 +6,8 @@ The dataset is named inventory-<suite>-<content hash>: an edited JSON file becom
 Phoenix dataset, an unchanged one is reused. Each regression and capability run is also saved
 to data/runs.sqlite3; the analysis suite calls the analysis agent alone. The multi_turn_regression
 suite replays each conversation on one thread and grades every turn: Phoenix shows one score per
-turn ("<grader> t<n>") and the conversation's mean ("<grader>").
+turn ("<grader> t<n>") and the conversation's mean ("<grader>"), plus two scores for the whole
+conversation: knowledge_retained and requests_completed.
 """
 
 import argparse
@@ -30,7 +31,8 @@ tracer_provider = setup_tracing()
 from phoenix.client import Client  # noqa: E402
 
 from agent_evals.graders import (  # noqa: E402
-    EvaluationResult, answer_correct, route_followed, state_matches, tools_called)
+    EvaluationResult, answer_correct, knowledge_retained, requests_completed, route_followed,
+    state_matches, tools_called)
 from agent_evals.task import run_analysis, run_conversation, run_task  # noqa: E402
 
 DATASETS = Path(__file__).parent / "datasets"
@@ -79,14 +81,19 @@ def conversation_task(input, metadata):
 def per_turn(grader):
     """Grade every turn: one result per turn ("<grader> t<n>") and their mean ("<grader>").
 
+    Each turn's grader gets the conversation so far as history.
+
     A turn after a pending approval is never reached and scores 0; "not checked" turns are left
     out of the mean.
     """
     def evaluate(input, output, expected):
-        results = []
+        results, history = [], []
         for number, (text, want) in enumerate(zip(input["turns"], expected["turns"]), start=1):
             if number <= len(output["turns"]):
-                result = grader({"input": text}, output["turns"][number - 1], want)
+                turn = output["turns"][number - 1]
+                result = grader({"input": text, "history": [*history]}, turn, want)
+                history += [{"role": "user", "content": text},
+                            {"role": "assistant", "content": turn["answer"]}]
             else:
                 result = EvaluationResult(score=0.0, explanation="not reached")
             results.append({**result, "name": f"{grader.__name__} t{number}"})
@@ -114,7 +121,8 @@ def main(argv=None):
         graders += [route_followed, state_matches]
     if args.suite == "multi_turn_regression":
         suite_task, timeout = conversation_task, CONVERSATION_TIMEOUT_SECONDS
-        evaluators = {g.__name__: per_turn(g) for g in graders}
+        evaluators = {**{g.__name__: per_turn(g) for g in graders},
+                      **{g.__name__: g for g in (knowledge_retained, requests_completed)}}
     else:
         suite_task = analysis_task if args.suite == "analysis" else task
         timeout, evaluators = TASK_TIMEOUT_SECONDS, {g.__name__: g for g in graders}
