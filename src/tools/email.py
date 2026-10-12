@@ -106,15 +106,26 @@ def send_email(
         logger.warning("approval waiting | email → %s", short_id(recipient_email))
     # The interrupt must propagate to LangGraph; only sending errors are caught below.
     saved = config.get("configurable", {}).get("saved_email")
+    # The approval message follows the conversation's language (Arabic by default).
+    english = config.get("configurable", {}).get("response_language") == "English"
+    if saved:
+        message = (
+            "Review the saved email draft before approving the send. "
+            "To change it, reject it and ask for the change in the chat."
+            if english
+            else "راجع مسودة البريد المحفوظة قبل الموافقة على الإرسال. "
+            "للتعديل، ارفض ثم اطلب التغيير في المحادثة."
+        )
+    else:
+        message = (
+            "Review the email and edit the recipient, subject or content before approving the send."
+            if english
+            else "راجع البريد وعدّل المستلم أو العنوان أو المحتوى قبل الموافقة على الإرسال."
+        )
     response = interrupt(
         {
             "kind": "email",
-            "message": (
-                "راجع مسودة البريد المحفوظة قبل الموافقة على الإرسال. "
-                "للتعديل، ارفض ثم اطلب التغيير في المحادثة."
-                if saved
-                else "راجع البريد وعدّل المستلم أو العنوان أو المحتوى قبل الموافقة على الإرسال."
-            ),
+            "message": message,
             "email": {"recipient_email": recipient_email, "subject": subject, "content": content,
                       **({"cc_email": cc_email} if cc_email else {})},
             **(

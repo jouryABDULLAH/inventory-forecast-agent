@@ -716,6 +716,7 @@ def build_graph(
         # Fresh child input per task; nested checkpoint resumes continue paused tool execution.
         config = {**config, "configurable": {
             **config.get("configurable", {}), "email_language": state.get("email_language"),
+            "response_language": state.get("response_language"),
             "pending_email": state.get("pending_email"),
             "latest_user_message": state.get("latest_user_message"),
         }}

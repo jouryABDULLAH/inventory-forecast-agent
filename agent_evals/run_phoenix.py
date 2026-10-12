@@ -4,7 +4,9 @@
 
 The dataset is named inventory-<suite>-<content hash>: an edited JSON file becomes a new
 Phoenix dataset, an unchanged one is reused. Each regression and capability run is also saved
-to data/runs.sqlite3; the analysis suite calls the analysis agent alone.
+to data/runs.sqlite3; the analysis suite calls the analysis agent alone. The multi_turn_regression
+suite replays each conversation on one thread and grades every turn: Phoenix shows one score per
+turn ("<grader> t<n>") and the conversation's mean ("<grader>").
 """
 
 import argparse
@@ -27,11 +29,13 @@ tracer_provider = setup_tracing()
 
 from phoenix.client import Client  # noqa: E402
 
-from agent_evals.graders import answer_correct, route_followed, state_matches, tools_called  # noqa: E402
-from agent_evals.task import run_analysis, run_task  # noqa: E402
+from agent_evals.graders import (  # noqa: E402
+    EvaluationResult, answer_correct, route_followed, state_matches, tools_called)
+from agent_evals.task import run_analysis, run_conversation, run_task  # noqa: E402
 
 DATASETS = Path(__file__).parent / "datasets"
 TASK_TIMEOUT_SECONDS = 600  # A turn with analysis and an email draft can take minutes.
+CONVERSATION_TIMEOUT_SECONDS = 3600  # Several such turns.
 
 
 def phoenix_dataset(client: Client, suite: str):
@@ -42,11 +46,18 @@ def phoenix_dataset(client: Client, suite: str):
         return client.datasets.get_dataset(dataset=name)
     except ValueError:  # Not uploaded yet.
         cases = json.loads(text)["cases"]
+        if suite == "multi_turn_regression":
+            inputs = [{"turns": [turn["input"] for turn in c["turns"]]} for c in cases]
+            outputs = [{"turns": [turn["expected"] for turn in c["turns"]]} for c in cases]
+        else:
+            inputs = [{"input": c["input"], **{key: c[key] for key in
+                                               ("history", "response_language") if key in c}}
+                      for c in cases]
+            outputs = [c["expected"] for c in cases]
         return client.datasets.create_dataset(
             name=name,
-            inputs=[{"input": c["input"], **{key: c[key] for key in ("history", "response_language")
-                                             if key in c}} for c in cases],
-            outputs=[c["expected"] for c in cases],
+            inputs=inputs,
+            outputs=outputs,
             metadata=[{key: c.get(key) for key in ("id", "source", "origin", "suite", "category",
                                                    "grader")} for c in cases],
             dataset_description=f"{suite} cases from agent_evals/datasets/{suite}_dataset.json",
@@ -61,28 +72,62 @@ def analysis_task(input, metadata):
     return run_analysis(input, case_id=metadata["id"])
 
 
+def conversation_task(input, metadata):
+    return {"turns": run_conversation(input["turns"], case_id=metadata["id"])}
+
+
+def per_turn(grader):
+    """Grade every turn: one result per turn ("<grader> t<n>") and their mean ("<grader>").
+
+    A turn after a pending approval is never reached and scores 0; "not checked" turns are left
+    out of the mean.
+    """
+    def evaluate(input, output, expected):
+        results = []
+        for number, (text, want) in enumerate(zip(input["turns"], expected["turns"]), start=1):
+            if number <= len(output["turns"]):
+                result = grader({"input": text}, output["turns"][number - 1], want)
+            else:
+                result = EvaluationResult(score=0.0, explanation="not reached")
+            results.append({**result, "name": f"{grader.__name__} t{number}"})
+        scores = [result["score"] for result in results if "score" in result]
+        if not scores:
+            return [*results, EvaluationResult(name=grader.__name__, label="not checked")]
+        return [*results, EvaluationResult(name=grader.__name__, score=sum(scores) / len(scores),
+                                           explanation=f"mean of {len(scores)} graded turns")]
+    return evaluate
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("suite", choices=["regression", "capability", "analysis"])
+    parser.add_argument("suite", choices=["regression", "capability", "analysis",
+                                          "multi_turn_regression"])
     parser.add_argument("--repeat", type=int, default=1)
     parser.add_argument("--name", required=True, help="Experiment name, e.g. baseline")
     parser.add_argument("--dry-run", type=int, default=0,
                         help="Run N random cases without recording the experiment in Phoenix")
     args = parser.parse_args(argv)
+    graders = [tools_called, answer_correct]
+    # The analysis suite calls the analysis agent alone, so there is no route to grade.
+    if args.suite != "analysis":
+        graders += [route_followed, state_matches]
+    if args.suite == "multi_turn_regression":
+        suite_task, timeout = conversation_task, CONVERSATION_TIMEOUT_SECONDS
+        evaluators = {g.__name__: per_turn(g) for g in graders}
+    else:
+        suite_task = analysis_task if args.suite == "analysis" else task
+        timeout, evaluators = TASK_TIMEOUT_SECONDS, {g.__name__: g for g in graders}
     client = Client()
     dataset = phoenix_dataset(client, args.suite)
     try:
         experiment = client.experiments.run_experiment(
             dataset=dataset,
-            # The analysis suite calls the analysis agent alone, so there is no route to grade.
-            task=analysis_task if args.suite == "analysis" else task,
-            evaluators={"tools_called": tools_called, "answer_correct": answer_correct,
-                        **({} if args.suite == "analysis" else {"route_followed": route_followed,
-                                                                "state_matches": state_matches})},
+            task=suite_task,
+            evaluators=evaluators,
             experiment_name=args.name,
             repetitions=args.repeat,
-            timeout=TASK_TIMEOUT_SECONDS,
+            timeout=timeout,
             dry_run=args.dry_run,
         )
     finally:

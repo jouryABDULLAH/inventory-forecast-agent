@@ -26,7 +26,7 @@ def _graph():
     return build_graph(checkpointer=InMemorySaver())
 
 
-def run_task(input: dict, case_id: str = "case") -> dict:
+def run_task(input: dict, case_id: str = "case", thread_id: str | None = None) -> dict:
     """input: {
         "input": user message, 
         "history": optional earlier [
@@ -37,10 +37,11 @@ def run_task(input: dict, case_id: str = "case") -> dict:
     Returns the reply, the full message list, and what ran. The specialists' tool calls are not
     in the message list (only their final reply is), so "tools" lists them from the recorder.
     A pending approval is left unanswered: nothing is ever sent or executed.
+    Pass the thread_id of an earlier turn to continue that conversation.
     """
     history = [HumanMessage(m["content"]) if m["role"] == "user" else AIMessage(m["content"])
                for m in input.get("history") or []]
-    thread_id = f"eval-{case_id}-{uuid4().hex[:8]}"
+    thread_id = thread_id or f"eval-{case_id}-{uuid4().hex[:8]}"
     config = {"configurable": {"thread_id": thread_id}}
     # The same session and case tags for every tracing backend.
     with using_attributes(session_id=thread_id, metadata={"case_id": case_id}, tags=["eval"]):
@@ -56,6 +57,21 @@ def run_task(input: dict, case_id: str = "case") -> dict:
     return {"answer": turn["reply"], "messages": result["messages"], "tools": tools,
             "route": nodes[0].split(" → ") if nodes and nodes[0] else [],
             "draft": turn["draft"], "paused": turn["paused"], "turn_id": result["turn_id"]}
+
+
+def run_conversation(turns: list[str], case_id: str = "case") -> list[dict]:
+    """Every user message in order on one thread; one run_task output per turn, without messages.
+
+    Stops at a pending approval: the thread cannot take another message until it is answered.
+    """
+    thread_id = f"eval-{case_id}-{uuid4().hex[:8]}"
+    outputs = []
+    for text in turns:
+        output = run_task({"input": text}, case_id, thread_id)
+        outputs.append({key: value for key, value in output.items() if key != "messages"})
+        if output["paused"]:
+            break
+    return outputs
 
 
 @cache
