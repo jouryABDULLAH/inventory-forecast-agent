@@ -1,6 +1,8 @@
 """Upload an eval dataset to Phoenix and run the agent on it as an experiment.
 
     python -m agent_evals.run_phoenix regression --repeat 3 --name baseline
+    PROMPT_SOURCE=phoenix PROMPT_TAG_ROUTE=production python -m agent_evals.run_phoenix regression --name baseline
+    PROMPT_SOURCE=phoenix PROMPT_TAG_ROUTE=staging    python -m agent_evals.run_phoenix regression --name route-v2
 
 The dataset is named inventory-<suite>-<content hash>: an edited JSON file becomes a new
 Phoenix dataset, an unchanged one is reused. Each regression and capability run is also saved
@@ -9,6 +11,8 @@ suite replays each conversation on one thread and grades every turn: each per-tu
 "<grader>" (the mean over turns) and "<grader>_pass" (every turn passed; "conversation_pass" for
 answer_correct), plus two scores for the whole conversation: knowledge_retained and
 requests_completed. Every experiment uses the same evaluator names.
+The experiment's metadata records the prompt source, tags and Phoenix version IDs
+(src/prompts/registry.py; agent_evals/phoenix_prompts.py manages the versions).
 """
 
 import argparse
@@ -35,6 +39,7 @@ from agent_evals.graders import (  # noqa: E402
     EvaluationResult, answer_correct, knowledge_retained, requests_completed, route_followed,
     state_matches, tools_called)
 from agent_evals.task import run_analysis, run_conversation, run_task  # noqa: E402
+from src.prompts.registry import PROMPTS, prompt_tag, prompt_versions  # noqa: E402
 
 DATASETS = Path(__file__).parent / "datasets"
 TASK_TIMEOUT_SECONDS = 600  # A turn with analysis and an email draft can take minutes.
@@ -150,6 +155,11 @@ def main(argv=None):
             task=suite_task,
             evaluators=evaluators,
             experiment_name=args.name,
+            experiment_metadata={
+                "prompt_source": os.getenv("PROMPT_SOURCE", "file"),
+                **{f"{name}_prompt_tag": prompt_tag(name) for name in PROMPTS},
+                **prompt_versions(),
+            },
             repetitions=args.repeat,
             timeout=timeout,
             dry_run=args.dry_run,

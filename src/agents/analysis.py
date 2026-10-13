@@ -12,7 +12,7 @@ from langgraph.graph import START, END, StateGraph
 from pydantic import ValidationError
 
 from src.middlewares.tool_errors import ToolErrorMiddleware
-from src.prompts.analysis_prompt import ANALYSIS_PROMPT
+from src.prompts.registry import get_prompt
 from src.schemas.specialist import SpecialistClassification, SpecialistReport
 from src.state import AgentState
 from src.tools.execution import execute_proposal
@@ -55,7 +55,7 @@ def analysis_agent(
     business_agent = create_agent(
         model=model,
         tools=list(ANALYSIS_TOOLS if tools is None else tools),
-        system_prompt=ANALYSIS_PROMPT,
+        system_prompt=get_prompt("analysis")[0],
         state_schema=AgentState,
         name="analysis",
         middleware=[ToolErrorMiddleware()],

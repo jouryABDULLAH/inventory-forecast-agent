@@ -9,7 +9,7 @@ from langgraph.graph.state import CompiledStateGraph
 from src.schemas.chatting import ChatDecision, ChatReply
 
 from src.middlewares.tool_errors import ToolErrorMiddleware
-from src.prompts.chatting_prompt import CHATTING_PROMPT
+from src.prompts.registry import get_prompt
 
 
 def chat_agent(
@@ -19,7 +19,7 @@ def chat_agent(
     return create_agent(
         model=model,
         tools=[],
-        system_prompt=CHATTING_PROMPT,
+        system_prompt=get_prompt("chatting")[0],
         state_schema=AgentState,
         response_format=response_format,
         name="chatting",

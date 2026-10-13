@@ -18,6 +18,7 @@ from src.agents.analysis import analysis_agent
 from src.config import Settings
 from src.graph import build_graph
 from src.model import create_model
+from src.prompts.registry import prompt_versions
 from ui.runs import connect, record_turn
 
 
@@ -44,7 +45,8 @@ def run_task(input: dict, case_id: str = "case", thread_id: str | None = None) -
     thread_id = thread_id or f"eval-{case_id}-{uuid4().hex[:8]}"
     config = {"configurable": {"thread_id": thread_id}}
     # The same session and case tags for every tracing backend.
-    with using_attributes(session_id=thread_id, metadata={"case_id": case_id}, tags=["eval"]):
+    with using_attributes(session_id=thread_id, metadata={"case_id": case_id, **prompt_versions()},
+                          tags=["eval"]):
         result = record_turn(_graph(), {"messages": [*history, HumanMessage(input["input"])]},
                              config, user_text=input["input"], source="eval")
     with closing(connect()) as connection:
@@ -101,7 +103,8 @@ def run_analysis(input: dict, case_id: str = "case") -> dict:
     }
     thread_id = f"eval-analysis-{case_id}-{uuid4().hex[:8]}"
     config = {"configurable": {"thread_id": thread_id}}
-    with using_attributes(session_id=thread_id, metadata={"case_id": case_id}, tags=["eval"]):
+    with using_attributes(session_id=thread_id, metadata={"case_id": case_id, **prompt_versions()},
+                          tags=["eval"]):
         result = _analysis().invoke({"messages": [
             HumanMessage(instruction), HumanMessage(json.dumps(context, ensure_ascii=False))]},
             config)

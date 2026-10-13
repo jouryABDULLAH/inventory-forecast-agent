@@ -9,7 +9,7 @@ from langgraph.graph.state import CompiledStateGraph
 
 from src.middlewares.email_language import EmailLanguageMiddleware
 from src.middlewares.tool_errors import ToolErrorMiddleware
-from src.prompts.email_prompt import EMAILING_PROMPT
+from src.prompts.registry import get_prompt
 from src.state import AgentState
 from src.tools.email import draft_email, send_saved_email
 
@@ -27,7 +27,7 @@ def email_agent(
             t.model_copy(update={"return_direct": True})
             for t in (EMAIL_TOOLS if tools is None else tools)
         ],
-        system_prompt=EMAILING_PROMPT,
+        system_prompt=get_prompt("email")[0],
         state_schema=AgentState,
         name="email",
         middleware=[

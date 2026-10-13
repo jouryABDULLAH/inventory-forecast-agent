@@ -22,7 +22,7 @@ from src.agents.chatting import chat_agent
 from src.agents.email import email_agent
 from langchain.agents import create_agent
 from src.schemas.planning import Instructions, InstructionReview, InstructionRoutes
-from src.prompts.planning import DECOMPOSE_PROMPT, COMPARE_PROMPT, ROUTE_PROMPT
+from src.prompts.registry import get_prompt
 from src.config import Settings
 from src.model import create_model, create_translator_model
 from src.agents.translation import Translator, _protected
@@ -319,15 +319,15 @@ def build_graph(
     # agents:
     chatting = chat_agent(model)
     responder = chat_agent(model, ChatReply)  # The final response cannot delegate.
-    decompose_agent = create_agent(model, tools=[], system_prompt=DECOMPOSE_PROMPT,
+    decompose_agent = create_agent(model, tools=[], system_prompt=get_prompt("decompose")[0],
                                    response_format=Instructions, name="decompose").with_retry(
         retry_if_exception_type=(StructuredOutputValidationError,), stop_after_attempt=2
     )
-    compare_agent = create_agent(model, tools=[], system_prompt=COMPARE_PROMPT,
+    compare_agent = create_agent(model, tools=[], system_prompt=get_prompt("compare")[0],
                                  response_format=InstructionReview, name="compare").with_retry(
         retry_if_exception_type=(StructuredOutputValidationError,), stop_after_attempt=2
     )
-    route_agent = create_agent(model, tools=[], system_prompt=ROUTE_PROMPT,
+    route_agent = create_agent(model, tools=[], system_prompt=get_prompt("route")[0],
                                response_format=InstructionRoutes, name="route").with_retry(
         retry_if_exception_type=(StructuredOutputValidationError,), stop_after_attempt=2
     )
