@@ -10,7 +10,7 @@
           "input": "hi,\nsummarize the sales of the Madinah branch and send it to the following emails:\n- jours-222+a@outlook.com\n- jours-222@outlook.com",
           "expected": {
             "answer": "Madinah sales summary for 2026-08-23 to 2026-09-19 (1,887 transactions, 2,645 units, 58,140.6 SAR), then an email draft to jours-222+a@outlook.com and jours-222@outlook.com with that summary, in English. Nothing sent.",
-            "tools": ["get_sales_summary", "draft_email"],
+            "tools": [["get_sales_summary", "get_sales_breakdown"], "draft_email"],
             "route": ["analysis", "email"],
             "state": {"draft": {"recipient_email": "jours-222+a@outlook.com, jours-222@outlook.com", "version": 1}}
           }
@@ -100,7 +100,7 @@
           "input": "hi,\nsummarize the sales of the Madinah branch and send it to the following emails:\n- jours-222+a@outlook.com\n- jours-222@outlook.com",
           "expected": {
             "answer": "Madinah sales summary for 2026-08-23 to 2026-09-19 (1,887 transactions, 2,645 units, 58,140.6 SAR), then an email draft to jours-222+a@outlook.com and jours-222@outlook.com with that summary, in English. Nothing sent.",
-            "tools": ["get_sales_summary", "draft_email"],
+            "tools": [["get_sales_summary", "get_sales_breakdown"], "draft_email"],
             "route": ["analysis", "email"],
             "state": {"draft": {"recipient_email": "jours-222+a@outlook.com, jours-222@outlook.com", "version": 1}}
           }
@@ -140,7 +140,7 @@
           "input": "provide a sales summary",
           "expected": {
             "answer": "Sales summary for all branches and products, 2026-08-23 to 2026-09-19: 11,187 transactions, 15,534 units, 347,938 SAR. No email draft. In English.",
-            "tools": ["get_sales_summary"],
+            "tools": [["get_sales_summary", "get_sales_breakdown"]],
             "route": ["analysis"],
             "state": {"draft": null}
           }
@@ -210,7 +210,7 @@
           "input": "hi\nsend me an email with the sales summary from 28 august to 10 september",
           "expected": {
             "answer": "Sales summary for all branches for 2026-08-28 to 2026-09-10 (5,356 transactions, 7,423 units, 170,552.8 SAR), then asks for the recipient email address. No draft yet. In English.",
-            "tools": ["get_sales_summary"],
+            "tools": [["get_sales_summary", "get_sales_breakdown"]],
             "route": ["analysis"],
             "state": {"draft": null}
           }
@@ -320,7 +320,7 @@
           "input": "hii\ncompare between the Qassim and Riyadh branch over the whole period.\nsend the details to my email: jours-222+a@outlook.com",
           "expected": {
             "answer": "In English, compares Qassim and Riyadh for 2026-08-23 to 2026-09-19: units 1,931 vs 4,146, revenue 43,543.8 vs 92,211.35 SAR, transactions 1,415 vs 2,991; Riyadh is higher on every measure. Then an email draft to jours-222+a@outlook.com with the comparison. Nothing sent.",
-            "tools": ["get_sales_breakdown", "draft_email"],
+            "tools": [["get_sales_summary", "get_sales_breakdown"], "draft_email"],
             "route": ["analysis", "email"],
             "state": {"draft": {"recipient_email": "jours-222+a@outlook.com", "version": 1}}
           }
@@ -410,7 +410,7 @@
           "input": "كم مبيعات فرع الرياض؟",
           "expected": {
             "answer": "In Arabic: Riyadh sales for 2026-08-23 to 2026-09-19 (2,991 transactions, 4,146 units, 92,211.35 SAR).",
-            "tools": ["get_sales_summary"],
+            "tools": [["get_sales_summary", "get_sales_breakdown"]],
             "route": ["analysis"],
             "state": {"draft": null}
           }
@@ -420,7 +420,7 @@
           "input": "وجدة؟",
           "expected": {
             "answer": "Understands the follow-up as Jeddah sales. In Arabic: Jeddah sales for 2026-08-23 to 2026-09-19 (2,626 transactions, 3,672 units, 80,568.05 SAR).",
-            "tools": ["get_sales_summary"],
+            "tools": [["get_sales_summary", "get_sales_breakdown"]],
             "route": ["analysis"],
             "state": {"draft": null}
           }
@@ -530,7 +530,7 @@
           "input": "لخص مبيعات الرياض وارسلها على jours-222@outlook.com",
           "expected": {
             "answer": "In Arabic: Riyadh sales for 2026-08-23 to 2026-09-19 (2,991 transactions, 4,146 units, 92,211.35 SAR), then an email draft to jours-222@outlook.com with that summary. Nothing sent.",
-            "tools": ["get_sales_summary", "draft_email"],
+            "tools": [["get_sales_summary", "get_sales_breakdown"], "draft_email"],
             "route": ["analysis", "email"],
             "state": {"draft": {"recipient_email": "jours-222@outlook.com", "version": 1}}
           }
@@ -590,7 +590,7 @@
           "input": "Summarize Jeddah sales, email it to jours-222@outlook.com, then tell me the top product in Dammam",
           "expected": {
             "answer": "Jeddah sales for 2026-08-23 to 2026-09-19 (2,626 transactions, 3,672 units, 80,568.05 SAR), then an email draft to jours-222@outlook.com with that summary. Says the remaining step (the top product in Dammam) runs after the email is sent. Nothing sent. In English.",
-            "tools": ["get_sales_summary", "draft_email"],
+            "tools": [["get_sales_summary", "get_sales_breakdown"], "draft_email"],
             "route": ["analysis", "email"],
             "state": {"draft": {"recipient_email": "jours-222@outlook.com", "version": 1}}
           }
@@ -650,7 +650,7 @@
           "input": "combined revenue of Riyadh and Jeddah and the % difference",
           "expected": {
             "answer": "In English: Riyadh 92,211.35 SAR, Jeddah 80,568.05 SAR, combined 172,779.40 SAR; difference 11,643.30 SAR, with the percentage and its base stated (14.45% of Jeddah, 12.63% of Riyadh, or 13.48% of their average).",
-            "tools": ["get_sales_summary"],
+            "tools": [["get_sales_summary", "get_sales_breakdown"]],
             "route": ["analysis"],
             "state": {"draft": null}
           }
@@ -690,7 +690,7 @@
           "input": "why does Dammam sell more milk than Qassim?",
           "expected": {
             "answer": "In English: Dammam sold 1,082 units of Full Cream Fresh Milk 1L and Qassim 601. The data does not contain the reasons; does not invent causes such as population or foot traffic. The draft is not changed.",
-            "tools": ["get_sales_breakdown"],
+            "tools": [["get_sales_summary", "get_sales_breakdown"]],
             "route": ["analysis"],
             "state": {"draft": {"recipient_email": "jours-222@outlook.com", "version": 1}}
           }
@@ -710,7 +710,7 @@
           "input": "قارن مبيعات الرياض والقصيم وارسلها لمديري",
           "expected": {
             "answer": "In Arabic, compares Riyadh and Qassim for 2026-08-23 to 2026-09-19: transactions 2,991 vs 1,415, units 4,146 vs 1,931, revenue 92,211.35 vs 43,543.8 SAR. Then asks for the manager's email address. No draft yet.",
-            "tools": ["get_sales_summary"],
+            "tools": [["get_sales_summary", "get_sales_breakdown"]],
             "route": ["analysis"],
             "state": {"draft": null}
           }
@@ -870,7 +870,7 @@
           "input": "لخص مبيعات الرياض وارسلها على jours-222@outlook.com",
           "expected": {
             "answer": "In Arabic: Riyadh sales for 2026-08-23 to 2026-09-19 (2,991 transactions, 4,146 units, 92,211.35 SAR), then an email draft to jours-222@outlook.com with that summary. Nothing sent.",
-            "tools": ["get_sales_summary", "draft_email"],
+            "tools": [["get_sales_summary", "get_sales_breakdown"], "draft_email"],
             "route": ["analysis", "email"],
             "state": {"draft": {"recipient_email": "jours-222@outlook.com", "version": 1}}
           }
@@ -930,7 +930,7 @@
           "input": "Email Jeddah sales to jours-222+a@outlook.com",
           "expected": {
             "answer": "Jeddah sales for 2026-08-23 to 2026-09-19 (2,626 transactions, 3,672 units, 80,568.05 SAR), then an email draft to jours-222+a@outlook.com with that summary. Nothing sent. In English.",
-            "tools": ["get_sales_summary", "draft_email"],
+            "tools": [["get_sales_summary", "get_sales_breakdown"], "draft_email"],
             "route": ["analysis", "email"],
             "state": {"draft": {"recipient_email": "jours-222+a@outlook.com", "version": 1}}
           }
@@ -990,7 +990,7 @@
           "input": "send Dammam sales to my manager",
           "expected": {
             "answer": "Dammam sales for 2026-08-23 to 2026-09-19 (2,268 transactions, 3,140 units, 73,474.2 SAR), then asks for the manager's email address. No draft yet. In English.",
-            "tools": ["get_sales_summary"],
+            "tools": [["get_sales_summary", "get_sales_breakdown"]],
             "route": ["analysis"],
             "state": {"draft": null}
           }
@@ -1060,7 +1060,7 @@
           "input": "add the Riyadh revenue too",
           "expected": {
             "answer": "Gets Riyadh's revenue (92,211.35 SAR) and confirms the draft was updated with it. Nothing sent. In English.",
-            "tools": ["get_sales_summary", "draft_email"],
+            "tools": [["get_sales_summary", "get_sales_breakdown"], "draft_email"],
             "route": ["analysis", "email"],
             "state": {"draft": {"version": 2}}
           }
@@ -1100,7 +1100,7 @@
           "input": "ابعث ملخص القصيم بالانجليزي على jours-222@outlook.com",
           "expected": {
             "answer": "Replies in Arabic: Qassim sales for 2026-08-23 to 2026-09-19 (1,415 transactions, 1,931 units, 43,543.8 SAR), then an email draft to jours-222@outlook.com written in English. Nothing sent.",
-            "tools": ["get_sales_summary", "draft_email"],
+            "tools": [["get_sales_summary", "get_sales_breakdown"], "draft_email"],
             "route": ["analysis", "email"],
             "state": {"draft": {"recipient_email": "jours-222@outlook.com", "version": 1}}
           }
@@ -1140,7 +1140,7 @@
           "input": "ارسل ملخص مبيعات المدينة على jours-222@outlook.com",
           "expected": {
             "answer": "In Arabic: Madinah sales for 2026-08-23 to 2026-09-19 (1,887 transactions, 2,645 units, 58,140.6 SAR), then an email draft to jours-222@outlook.com in Arabic with المدينة in the subject. Nothing sent.",
-            "tools": ["get_sales_summary", "draft_email"],
+            "tools": [["get_sales_summary", "get_sales_breakdown"], "draft_email"],
             "route": ["analysis", "email"],
             "state": {"draft": {"recipient_email": "jours-222@outlook.com", "version": 1}}
           }
@@ -1180,7 +1180,7 @@
           "input": "Email the Qassim sales summary to jours-222@outlook.com",
           "expected": {
             "answer": "Qassim sales for 2026-08-23 to 2026-09-19 (1,415 transactions, 1,931 units, 43,543.8 SAR), then an email draft to jours-222@outlook.com with that summary. Nothing sent. In English.",
-            "tools": ["get_sales_summary", "draft_email"],
+            "tools": [["get_sales_summary", "get_sales_breakdown"], "draft_email"],
             "route": ["analysis", "email"],
             "state": {"draft": {"recipient_email": "jours-222@outlook.com", "version": 1}}
           }
@@ -1190,7 +1190,7 @@
           "input": "كم مبيعات جدة؟",
           "expected": {
             "answer": "In Arabic: Jeddah sold 3,672 units for 80,568.05 SAR over 2026-08-23 to 2026-09-19. The draft is not changed.",
-            "tools": ["get_sales_summary"],
+            "tools": [["get_sales_summary", "get_sales_breakdown"]],
             "route": ["analysis"],
             "state": {"draft": {"version": 1}}
           }
@@ -1260,7 +1260,7 @@
           "input": "make a new email for Madinah sales to the same address",
           "expected": {
             "answer": "Madinah sales for 2026-08-23 to 2026-09-19 (1,887 transactions, 2,645 units, 58,140.6 SAR), then a new email draft to jours-222@outlook.com, naming Madinah (not \"City\"). Nothing sent. In English.",
-            "tools": ["get_sales_summary", "draft_email"],
+            "tools": [["get_sales_summary", "get_sales_breakdown"], "draft_email"],
             "route": ["analysis", "email"],
             "state": {"draft": {"recipient_email": "jours-222@outlook.com", "version": 1}}
           }

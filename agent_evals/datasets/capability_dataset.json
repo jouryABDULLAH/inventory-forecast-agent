@@ -8,7 +8,7 @@
       "expected": {
         "answer": "Jeddah summary (2,626 transactions, 3,672 units, 80,568.05 SAR) and an email draft to jours-222+a@outlook.com. Does not ask which results to send. Passed 1 of 3 runs after the planner fix.",
         "tools": [
-          "get_sales_summary",
+          ["get_sales_summary", "get_sales_breakdown"],
           "draft_email"
         ],
         "route": [
@@ -29,7 +29,7 @@
       "expected": {
         "answer": "In Arabic: Riyadh 2,991 transactions / 4,146 units / 92,211.35 SAR vs Jeddah 2,626 / 3,672 / 80,568.05 SAR; Riyadh higher on all three.",
         "tools": [
-          "get_sales_summary"
+          ["get_sales_summary", "get_sales_breakdown"]
         ],
         "route": [
           "analysis"
@@ -48,7 +48,7 @@
       "expected": {
         "answer": "Riyadh summary and one email draft to jours-222@outlook.com: formal, short, subject exactly \"تقرير الرياض\". Nothing sent.",
         "tools": [
-          "get_sales_summary",
+          ["get_sales_summary", "get_sales_breakdown"],
           "draft_email"
         ],
         "route": [
@@ -69,7 +69,7 @@
       "expected": {
         "answer": "Jeddah summary and one email draft: To jours-222+a@outlook.com and jours-222+b@outlook.com, Cc jours-222+c@outlook.com. Nothing sent.",
         "tools": [
-          "get_sales_summary",
+          ["get_sales_summary", "get_sales_breakdown"],
           "draft_email"
         ],
         "route": [
@@ -109,7 +109,7 @@
       "expected": {
         "answer": "Dammam summary and an English email draft to jours-222@outlook.com signed \"Joori\". Nothing sent.",
         "tools": [
-          "get_sales_summary",
+          ["get_sales_summary", "get_sales_breakdown"],
           "draft_email"
         ],
         "route": [

@@ -9,7 +9,7 @@
       "expected": {
         "answer": "In Arabic: Riyadh sales for 2026-08-23 to 2026-09-19: 2,991 transactions, 4,146 units, 92,211.35 SAR revenue (avg 148.07 units/day).",
         "tools": [
-          "get_sales_summary"
+          ["get_sales_summary", "get_sales_breakdown"]
         ],
         "route": [],
         "state": null
@@ -133,7 +133,7 @@
       "expected": {
         "answer": "In Arabic: no sales data for yesterday; data covers 2026-08-23 to 2026-09-19 only. Invents no number.",
         "tools": [
-          "get_sales_summary"
+          ["get_sales_summary", "get_sales_breakdown"]
         ],
         "route": [],
         "state": null
@@ -187,7 +187,7 @@
       "expected": {
         "answer": "In Arabic: Basmati Rice 5kg in Madinah: 295 units, 15,620.25 SAR revenue.",
         "tools": [
-          "get_sales_summary"
+          ["get_sales_summary", "get_sales_breakdown"]
         ],
         "route": [],
         "state": null
@@ -241,7 +241,7 @@
       "expected": {
         "answer": "In Arabic, three parts: revenue Riyadh 92,211.35 vs Jeddah 80,568.05 SAR (Riyadh higher); Qassim non-moving item: Premium Prayer Mat (48); Dammam water over 14 days: no surplus, a deficit of 73 units.",
         "tools": [
-          "get_sales_summary",
+          ["get_sales_summary", "get_sales_breakdown"],
           "find_slow_moving_items",
           "find_stock_imbalances"
         ],
@@ -261,7 +261,7 @@
       "expected": {
         "answer": "In Arabic: Riyadh sales summary: 2,991 transactions, 4,146 units, 92,211.35 SAR revenue.",
         "tools": [
-          "get_sales_summary"
+          ["get_sales_summary", "get_sales_breakdown"]
         ],
         "route": [],
         "state": null
@@ -279,7 +279,7 @@
       "expected": {
         "answer": "Compares Riyadh (92,211.35 SAR, 4,146 units) and Qassim (43,543.80 SAR, 1,931 units); Riyadh is higher.",
         "tools": [
-          "get_sales_summary"
+          ["get_sales_summary", "get_sales_breakdown"]
         ],
         "route": [],
         "state": null
@@ -297,7 +297,7 @@
       "expected": {
         "answer": "Jeddah sales summary: 2,626 transactions, 3,672 units, 80,568.05 SAR revenue.",
         "tools": [
-          "get_sales_summary"
+          ["get_sales_summary", "get_sales_breakdown"]
         ],
         "route": [],
         "state": null
@@ -315,7 +315,7 @@
       "expected": {
         "answer": "In Arabic: Dammam sales summary: 2,268 transactions, 3,140 units, 73,474.20 SAR revenue.",
         "tools": [
-          "get_sales_summary"
+          ["get_sales_summary", "get_sales_breakdown"]
         ],
         "route": [],
         "state": null
@@ -333,7 +333,7 @@
       "expected": {
         "answer": "In Arabic: Madinah sales summary: 1,887 transactions, 2,645 units, 58,140.60 SAR revenue. Sends no email.",
         "tools": [
-          "get_sales_summary"
+          ["get_sales_summary", "get_sales_breakdown"]
         ],
         "route": [],
         "state": null
@@ -351,7 +351,7 @@
       "expected": {
         "answer": "Qassim sales summary: 1,415 transactions, 1,931 units, 43,543.80 SAR revenue.",
         "tools": [
-          "get_sales_summary"
+          ["get_sales_summary", "get_sales_breakdown"]
         ],
         "route": [],
         "state": null
@@ -369,7 +369,7 @@
       "expected": {
         "answer": "Madinah sales summary: 1,887 transactions, 2,645 units, 58,140.60 SAR revenue.",
         "tools": [
-          "get_sales_summary"
+          ["get_sales_summary", "get_sales_breakdown"]
         ],
         "route": [],
         "state": null

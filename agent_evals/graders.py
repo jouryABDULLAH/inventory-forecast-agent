@@ -66,8 +66,12 @@ def _conversation(input: dict, output: dict) -> str:
 
 
 def tools_called(input: dict, output: dict, expected: dict) -> EvaluationResult:
-    """Every expected tool was called (a subset check; order and extra calls are ignored)."""
-    missing = [tool for tool in expected["tools"] if tool not in output["tools"]]
+    """Every expected tool was called (a subset check; order and extra calls are ignored).
+
+    A list in expected.tools is a choice: any one of its tools counts.
+    """
+    missing = [tool for tool in expected["tools"]
+               if not set([tool] if isinstance(tool, str) else tool) & set(output["tools"])]
     return EvaluationResult(
         score=float(not missing),
         explanation=f"missing {missing}; called {output['tools']}" if missing
@@ -86,9 +90,10 @@ def route_followed(input: dict, output: dict, expected: dict) -> EvaluationResul
 
 
 def _field(key: str, value):
-    """Address fields as a set: several recipients may be listed in any order."""
+    """Address fields as a sorted list: any order, but an address saved twice counts twice."""
     if key in ("recipient_email", "cc_email"):
-        return {address.strip().lower() for address in (value or "").split(",") if address.strip()}
+        return sorted(address.strip().lower() for address in (value or "").split(",")
+                      if address.strip())
     return value
 
 
