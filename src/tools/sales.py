@@ -13,6 +13,8 @@ from src.service.db import get_inventory_state as load_inventory
 from src.tools._progress import report_progress
 from src.tools._scope import validate_scope
 
+QUERY_SALES_ROW_LIMIT = 200
+
 
 @tool()
 def get_sales_breakdown(
@@ -102,10 +104,16 @@ def query_sales(
     Optionally filter by branch and product (SKU).
     Use calculate_daily_units_average or calculate_weekly_units_average for average units sold.
     Returns a JSON-encoded list; empty selections return "[]".
+    Returns at most 200 rows: a larger selection returns only its row count, so narrow the
+    filters or use get_sales_summary or get_sales_breakdown for totals.
     """
     # sales by branch/product/date
     report_progress("جارٍ البحث في سجلات المبيعات…")
     result, _, _, _ = _calculate(sales.filter_sales, start_date, end_date, branch_id, product_id)
+    if len(result) > QUERY_SALES_ROW_LIMIT:
+        return (f"{len(result)} transactions match; too many to return (limit "
+                f"{QUERY_SALES_ROW_LIMIT}). Narrow the dates, branch or product, or use "
+                "get_sales_summary or get_sales_breakdown for totals.")
     return result.to_json(
         orient="records", date_format="iso", double_precision=15, force_ascii=False
     )

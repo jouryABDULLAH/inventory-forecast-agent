@@ -109,6 +109,23 @@ def test_invalid_dates_are_rejected(transactions, start, end, function):
         function(transactions, start, end)
 
 
+@pytest.mark.parametrize(("limit", "returns_rows"), [(3, True), (2, False)])
+def test_query_sales_returns_only_a_count_above_the_row_limit(
+    monkeypatch, transactions, limit, returns_rows
+):
+    monkeypatch.setattr(sales_tools, "load_transactions", lambda: transactions)
+    monkeypatch.setattr(sales_tools, "QUERY_SALES_ROW_LIMIT", limit)
+    result = sales_tools.query_sales.invoke({
+        "start_date": "2026-09-01", "end_date": "2026-09-04",
+        "branch_id": "01", "product_id": "001",
+    })
+    if returns_rows:
+        assert len(json.loads(result)) == 3
+    else:
+        assert result.startswith("3 transactions match; too many to return (limit 2).")
+        assert "get_sales_summary" in result
+
+
 def test_tools_load_canonical_data_and_return_serializable_results(monkeypatch, transactions):
     monkeypatch.setattr(sales_tools, "load_transactions", lambda: transactions)
     arguments = {
