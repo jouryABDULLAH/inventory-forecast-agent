@@ -20,7 +20,7 @@ from dotenv import load_dotenv
 
 from src.tracing import setup_tracing
 
-# Before the graders import: the judge reads JUDGE_MODEL and the gateway settings from the environment.
+# Before the graders import: the judges read JUDGE_MODELS and the gateway settings from the environment.
 load_dotenv()
 # Phoenix experiments nest the agent's spans only if they are exported to Phoenix, whatever
 # TRACE_BACKEND the UI and CLI use.
@@ -81,27 +81,33 @@ def conversation_task(input, metadata):
 def per_turn(grader):
     """Grade every turn: one result per turn ("<grader> t<n>") and their mean ("<grader>").
 
-    Each turn's grader gets the conversation so far as history.
+    Each turn's grader gets the conversation so far as history. A grader that returns a list of
+    named results gets these per name.
 
     A turn after a pending approval is never reached and scores 0; "not checked" turns are left
     out of the mean.
     """
     def evaluate(input, output, expected):
-        results, history = [], []
+        results, history = {}, []
         for number, (text, want) in enumerate(zip(input["turns"], expected["turns"]), start=1):
             if number <= len(output["turns"]):
                 turn = output["turns"][number - 1]
-                result = grader({"input": text, "history": [*history]}, turn, want)
+                graded = grader({"input": text, "history": [*history]}, turn, want)
                 history += [{"role": "user", "content": text},
                             {"role": "assistant", "content": turn["answer"]}]
             else:
-                result = EvaluationResult(score=0.0, explanation="not reached")
-            results.append({**result, "name": f"{grader.__name__} t{number}"})
-        scores = [result["score"] for result in results if "score" in result]
-        if not scores:
-            return [*results, EvaluationResult(name=grader.__name__, label="not checked")]
-        return [*results, EvaluationResult(name=grader.__name__, score=sum(scores) / len(scores),
-                                           explanation=f"mean of {len(scores)} graded turns")]
+                graded = [EvaluationResult(name=name, score=0.0, explanation="not reached")
+                          for name in results]
+            for result in graded if isinstance(graded, list) else [graded]:
+                name = result.get("name", grader.__name__)
+                results.setdefault(name, []).append({**result, "name": f"{name} t{number}"})
+        means = []
+        for name, turns in results.items():
+            scores = [result["score"] for result in turns if "score" in result]
+            means.append(EvaluationResult(name=name, score=sum(scores) / len(scores),
+                                          explanation=f"mean of {len(scores)} graded turns")
+                         if scores else EvaluationResult(name=name, label="not checked"))
+        return [*(result for turns in results.values() for result in turns), *means]
     return evaluate
 
 

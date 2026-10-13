@@ -1,11 +1,14 @@
 """Graders on run_task's output against a case's expected block.
 
 Every grader takes (input, output, expected) and returns Phoenix's EvaluationResult (score 0 or 1
-and an explanation, or only a label when the case is not checked); answer_correct asks an LLM judge.
-Import after .env is loaded: the judge reads JUDGE_MODEL and the gateway settings.
+and an explanation, or only a label when the case is not checked); answer_correct asks every
+JUDGE_MODELS judge and returns a list of named results; each judge is named after its model's
+last path part (groq/minimaxai/minimax-m2.7 is minimax_m2_7). The conversation graders use the first.
+Import after .env is loaded: the judges read JUDGE_MODELS and the gateway settings.
 """
 
 import os
+import re
 
 from langchain_groq import ChatGroq
 from openevals.llm import create_llm_as_judge
@@ -13,19 +16,22 @@ from openevals.prompts import (
     CORRECTNESS_PROMPT, KNOWLEDGE_RETENTION_PROMPT, TASK_COMPLETION_PROMPT)
 from phoenix.client.resources.experiments.types import ExperimentEvaluation as EvaluationResult
 
-judge_model = ChatGroq(
-    model=os.environ["JUDGE_MODEL"],  # A gateway model of a different family than the agent.
-    base_url=os.environ["LITELLM_BASE_URL"].strip().rstrip("/"),
-    api_key=os.environ["LITELLM_API_KEY"], # type: ignore
-    temperature=0,
-)
+judge_models = {
+    re.sub(r"\W", "_", model.strip().rsplit("/", 1)[-1]): ChatGroq(
+        model=model.strip(),
+        base_url=os.environ["LITELLM_BASE_URL"].strip().rstrip("/"),
+        api_key=os.environ["LITELLM_API_KEY"], # type: ignore
+        temperature=0,
+    )
+    for model in os.environ["JUDGE_MODELS"].split(",")
+}
+judge_model = next(iter(judge_models.values()))
 
-# The judge compares the agent's answer against expected.answer
-_correctness = create_llm_as_judge(
-    prompt=CORRECTNESS_PROMPT,
-    judge=judge_model,
-    feedback_key="correctness",
-)
+# Each judge compares the agent's answer against expected.answer
+_correctness = {
+    name: create_llm_as_judge(prompt=CORRECTNESS_PROMPT, judge=judge, feedback_key="correctness")
+    for name, judge in judge_models.items()
+}
 _retention = create_llm_as_judge(
     prompt=KNOWLEDGE_RETENTION_PROMPT,
     judge=judge_model,
@@ -87,16 +93,48 @@ def state_matches(input: dict, output: dict, expected: dict) -> EvaluationResult
     return EvaluationResult(score=float(ok), explanation=f"expected draft {want}; got {got}")
 
 
-def answer_correct(input: dict, output: dict, expected: dict) -> EvaluationResult:
-    """The LLM judge finds the answer correct against expected.answer, given any earlier messages."""
+def _question(input: dict) -> str:
     history = input.get("history")
-    result = _correctness(
-        inputs=_transcript([*history, {"role": "user", "content": input["input"]}])
-        if history else input["input"],
-        outputs=output["answer"],
-        reference_outputs=expected["answer"],
-    )
-    return EvaluationResult(score=float(result["score"]), explanation=result["comment"])
+    return (_transcript([*history, {"role": "user", "content": input["input"]}])
+            if history else input["input"])
+
+
+def answer_correct(input: dict, output: dict, expected: dict) -> list[EvaluationResult]:
+    """Each JUDGE_MODELS judge checks the answer against expected.answer, given any earlier messages.
+
+    One result per judge ("answer_correct_<model>") and their majority vote ("answer_correct").
+    """
+    results = []
+    for name, correctness in _correctness.items():
+        result = correctness(inputs=_question(input), outputs=output["answer"],
+                             reference_outputs=expected["answer"])
+        results.append(EvaluationResult(name=f"answer_correct_{name}",
+                                        score=float(result["score"]), explanation=result["comment"]))
+    votes = sum(result["score"] for result in results)
+    return [*results, EvaluationResult(
+        name="answer_correct", score=float(votes > len(results) / 2),
+        explanation=f"{votes:g} of {len(results)} judges found it correct")]
+
+
+# def answer_correct_gpt_oss_120b(input: dict, output: dict, expected: dict) -> EvaluationResult:
+#     """The gpt-oss-120b judge alone finds the answer correct against expected.answer."""
+#     result = _correctness["gpt_oss_120b"](inputs=_question(input), outputs=output["answer"],
+#                                           reference_outputs=expected["answer"])
+#     return EvaluationResult(score=float(result["score"]), explanation=result["comment"])
+
+
+# def answer_correct_minimax_m2_7(input: dict, output: dict, expected: dict) -> EvaluationResult:
+#     """The minimax-m2.7 judge alone finds the answer correct against expected.answer."""
+#     result = _correctness["minimax_m2_7"](inputs=_question(input), outputs=output["answer"],
+#                                           reference_outputs=expected["answer"])
+#     return EvaluationResult(score=float(result["score"]), explanation=result["comment"])
+
+
+# def answer_correct_qwen3_8_27b(input: dict, output: dict, expected: dict) -> EvaluationResult:
+#     """The qwen3.8-27b judge alone finds the answer correct against expected.answer."""
+#     result = _correctness["qwen3_8_27b"](inputs=_question(input), outputs=output["answer"],
+#                                          reference_outputs=expected["answer"])
+#     return EvaluationResult(score=float(result["score"]), explanation=result["comment"])
 
 
 def knowledge_retained(input: dict, output: dict, expected: dict) -> EvaluationResult:
