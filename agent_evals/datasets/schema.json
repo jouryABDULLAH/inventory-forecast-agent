@@ -1,12 +1,12 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Eval dataset",
-  "description": "agent_evals/datasets/*_dataset.json: one user input (or one analysis instruction) per case, or a conversation of several turns.",
+  "description": "agent_evals/datasets/*_dataset.json: one user input (or one analysis instruction) per case, or a conversation of several turns, or one of its turns with the context of the earlier ones.",
   "type": "object",
   "required": ["cases"],
   "additionalProperties": false,
   "properties": {
-    "cases": {"type": "array", "items": {"oneOf": [{"$ref": "#/$defs/case"}, {"$ref": "#/$defs/conversation"}]}}
+    "cases": {"type": "array", "items": {"oneOf": [{"$ref": "#/$defs/case"}, {"$ref": "#/$defs/conversation"}, {"$ref": "#/$defs/context_case"}]}}
   },
   "$defs": {
     "case": {
@@ -73,6 +73,25 @@
           }
         },
         "suite": {"const": "multi_turn_regression"},
+        "category": {"$ref": "#/$defs/category"},
+        "grader": {"type": "string", "description": "Which graders apply; empty until set."}
+      }
+    },
+    "context_case": {
+      "type": "object",
+      "required": ["id", "conversation", "turn", "source", "history", "state", "input", "expected", "suite", "category", "grader"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"type": "string", "pattern": "^[a-z0-9-]+$", "description": "Unique across all suites: '<conversation>-t<turn>'."},
+        "conversation": {"type": "string", "description": "The multi_turn_regression conversation this turn comes from."},
+        "turn": {"type": "integer", "minimum": 2, "description": "The turn's number in that conversation."},
+        "source": {"enum": ["script", "ui", "regression", "manual"], "description": "The conversation's source."},
+        "origin": {"type": ["string", "null"], "description": "The turn's origin in that conversation."},
+        "history": {"$ref": "#/$defs/case/properties/history", "description": "The thread's messages after the earlier turns, from an agent run where each of them passed every grader."},
+        "state": {"type": "object", "description": "The thread's graph state after those turns, besides messages; loaded with the history before input."},
+        "input": {"type": "string", "minLength": 1, "description": "The user message."},
+        "expected": {"$ref": "#/$defs/expected"},
+        "suite": {"const": "multi_turn_context"},
         "category": {"$ref": "#/$defs/category"},
         "grader": {"type": "string", "description": "Which graders apply; empty until set."}
       }

@@ -10,6 +10,7 @@ from functools import cache
 from uuid import uuid4
 
 from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.memory import InMemorySaver
 from openinference.instrumentation import using_attributes
 
@@ -59,6 +60,28 @@ def run_task(input: dict, case_id: str = "case", thread_id: str | None = None) -
     return {"answer": turn["reply"], "messages": result["messages"], "tools": tools,
             "route": nodes[0].split(" → ") if nodes and nodes[0] else [],
             "draft": turn["draft"], "paused": turn["paused"], "turn_id": result["turn_id"]}
+
+
+def run_in_context(input: dict, case_id: str = "case") -> dict:
+    """input: {
+        "input": user message,
+        "history": the thread's earlier [{"role", "content"}],
+        "state": the thread's other graph state fields
+    }.
+
+    Loads history and state into a fresh thread as if the earlier turns had just run there, then
+    runs the message like run_task. Also returns "state": the thread's fields after the turn,
+    besides messages.
+    """
+    graph, thread_id = _graph(), f"eval-{case_id}-{uuid4().hex[:8]}"
+    config: RunnableConfig = {"configurable": {"thread_id": thread_id}}
+    if input["history"]:
+        graph.update_state(config, {"messages": [
+            HumanMessage(m["content"]) if m["role"] == "user" else AIMessage(m["content"])
+            for m in input["history"]], **input["state"]}, as_node="chatting")
+    output = run_task({"input": input["input"]}, case_id, thread_id)
+    state = graph.get_state(config).values
+    return {**output, "state": {key: value for key, value in state.items() if key != "messages"}}
 
 
 def run_conversation(turns: list[str], case_id: str = "case") -> list[dict]:

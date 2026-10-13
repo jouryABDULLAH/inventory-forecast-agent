@@ -10,7 +10,8 @@ to data/runs.sqlite3; the analysis suite calls the analysis agent alone. The mul
 suite replays each conversation on one thread and grades every turn: each per-turn grader reports
 "<grader>" (the mean over turns) and "<grader>_pass" (every turn passed; "conversation_pass" for
 answer_correct), plus two scores for the whole conversation: knowledge_retained and
-requests_completed. Every experiment uses the same evaluator names.
+requests_completed. Every experiment uses the same evaluator names. The multi_turn_context suite runs one of
+those turns after loading the earlier turns' messages and graph state into a fresh thread.
 The experiment's metadata records the prompt source, tags and Phoenix version IDs
 (src/prompts/registry.py; agent_evals/phoenix_prompts.py manages the versions).
 """
@@ -38,7 +39,7 @@ from phoenix.client import Client  # noqa: E402
 from agent_evals.graders import (  # noqa: E402
     EvaluationResult, answer_correct, knowledge_retained, requests_completed, route_followed,
     state_matches, tools_called)
-from agent_evals.task import run_analysis, run_conversation, run_task  # noqa: E402
+from agent_evals.task import run_analysis, run_conversation, run_in_context, run_task  # noqa: E402
 from src.prompts.registry import PROMPTS, prompt_tag, prompt_versions  # noqa: E402
 
 DATASETS = Path(__file__).parent / "datasets"
@@ -59,7 +60,8 @@ def phoenix_dataset(client: Client, suite: str):
             outputs = [{"turns": [turn["expected"] for turn in c["turns"]]} for c in cases]
         else:
             inputs = [{"input": c["input"], **{key: c[key] for key in
-                                               ("history", "response_language") if key in c}}
+                                               ("history", "response_language", "state")
+                                               if key in c}}
                       for c in cases]
             outputs = [c["expected"] for c in cases]
         return client.datasets.create_dataset(
@@ -78,6 +80,11 @@ def task(input, metadata):
 
 def analysis_task(input, metadata):
     return run_analysis(input, case_id=metadata["id"])
+
+
+def context_task(input, metadata):
+    output = run_in_context(input, case_id=metadata["id"])
+    return {key: value for key, value in output.items() if key not in ("messages", "state")}
 
 
 def conversation_task(input, metadata):
@@ -130,7 +137,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("suite", choices=["regression", "capability", "analysis",
-                                          "multi_turn_regression"])
+                                          "multi_turn_regression", "multi_turn_context"])
     parser.add_argument("--repeat", type=int, default=1)
     parser.add_argument("--name", required=True, help="Experiment name, e.g. baseline")
     parser.add_argument("--dry-run", type=int, default=0,
@@ -145,7 +152,8 @@ def main(argv=None):
         evaluators = {**{g.__name__: per_turn(g) for g in graders},
                       **{g.__name__: g for g in (knowledge_retained, requests_completed)}}
     else:
-        suite_task = analysis_task if args.suite == "analysis" else task
+        suite_task = {"analysis": analysis_task,
+                      "multi_turn_context": context_task}.get(args.suite, task)
         timeout, evaluators = TASK_TIMEOUT_SECONDS, {g.__name__: g for g in graders}
     client = Client()
     dataset = phoenix_dataset(client, args.suite)
