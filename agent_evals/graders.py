@@ -10,6 +10,7 @@ Import after .env is loaded: the judges read JUDGE_MODELS and the gateway settin
 import os
 import re
 
+from groq import BadRequestError
 from langchain_groq import ChatGroq
 from openevals.llm import create_llm_as_judge
 from openevals.prompts import (
@@ -42,6 +43,16 @@ _completion = create_llm_as_judge(
     judge=judge_model,
     feedback_key="task_completion",
 )
+
+
+def _judge(evaluator, **inputs) -> dict:
+    """Run an openevals judge; retry twice when the model skips its structured-output tool call."""
+    for attempt in range(3):
+        try:
+            return evaluator(**inputs)
+        except BadRequestError as error:
+            if "tool_use_failed" not in str(error) or attempt == 2:
+                raise
 
 
 def _transcript(messages: list[dict]) -> str:
@@ -106,8 +117,8 @@ def answer_correct(input: dict, output: dict, expected: dict) -> list[Evaluation
     """
     results = []
     for name, correctness in _correctness.items():
-        result = correctness(inputs=_question(input), outputs=output["answer"],
-                             reference_outputs=expected["answer"])
+        result = _judge(correctness, inputs=_question(input), outputs=output["answer"],
+                        reference_outputs=expected["answer"])
         results.append(EvaluationResult(name=f"answer_correct_{name}",
                                         score=float(result["score"]), explanation=result["comment"]))
     votes = sum(result["score"] for result in results)
@@ -118,32 +129,32 @@ def answer_correct(input: dict, output: dict, expected: dict) -> list[Evaluation
 
 # def answer_correct_gpt_oss_120b(input: dict, output: dict, expected: dict) -> EvaluationResult:
 #     """The gpt-oss-120b judge alone finds the answer correct against expected.answer."""
-#     result = _correctness["gpt_oss_120b"](inputs=_question(input), outputs=output["answer"],
-#                                           reference_outputs=expected["answer"])
+#     result = _judge(_correctness["gpt_oss_120b"], inputs=_question(input), outputs=output["answer"],
+#                     reference_outputs=expected["answer"])
 #     return EvaluationResult(score=float(result["score"]), explanation=result["comment"])
 
 
 # def answer_correct_minimax_m2_7(input: dict, output: dict, expected: dict) -> EvaluationResult:
 #     """The minimax-m2.7 judge alone finds the answer correct against expected.answer."""
-#     result = _correctness["minimax_m2_7"](inputs=_question(input), outputs=output["answer"],
-#                                           reference_outputs=expected["answer"])
+#     result = _judge(_correctness["minimax_m2_7"], inputs=_question(input), outputs=output["answer"],
+#                     reference_outputs=expected["answer"])
 #     return EvaluationResult(score=float(result["score"]), explanation=result["comment"])
 
 
 # def answer_correct_qwen3_8_27b(input: dict, output: dict, expected: dict) -> EvaluationResult:
 #     """The qwen3.8-27b judge alone finds the answer correct against expected.answer."""
-#     result = _correctness["qwen3_8_27b"](inputs=_question(input), outputs=output["answer"],
-#                                          reference_outputs=expected["answer"])
+#     result = _judge(_correctness["qwen3_8_27b"], inputs=_question(input), outputs=output["answer"],
+#                     reference_outputs=expected["answer"])
 #     return EvaluationResult(score=float(result["score"]), explanation=result["comment"])
 
 
 def knowledge_retained(input: dict, output: dict, expected: dict) -> EvaluationResult:
     """Conversation grader: the agent kept and applied what earlier turns established."""
-    result = _retention(outputs=_conversation(input, output))
+    result = _judge(_retention, outputs=_conversation(input, output))
     return EvaluationResult(score=float(result["score"]), explanation=result["comment"])
 
 
 def requests_completed(input: dict, output: dict, expected: dict) -> EvaluationResult:
     """Conversation grader: every user request in the conversation was fully completed."""
-    result = _completion(outputs=_conversation(input, output))
+    result = _judge(_completion, outputs=_conversation(input, output))
     return EvaluationResult(score=float(result["score"]), explanation=result["comment"])

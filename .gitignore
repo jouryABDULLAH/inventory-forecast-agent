@@ -46,3 +46,6 @@ debug.log
 infra/litellm/body.json
 mlflow.db
 /mlartifacts
+
+# Phoenix experiment reports
+agent_evals/reports/
