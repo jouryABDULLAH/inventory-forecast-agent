@@ -5,9 +5,10 @@
 The dataset is named inventory-<suite>-<content hash>: an edited JSON file becomes a new
 Phoenix dataset, an unchanged one is reused. Each regression and capability run is also saved
 to data/runs.sqlite3; the analysis suite calls the analysis agent alone. The multi_turn_regression
-suite replays each conversation on one thread and grades every turn: Phoenix shows one score per
-turn ("<grader> t<n>") and the conversation's mean ("<grader>"), plus two scores for the whole
-conversation: knowledge_retained and requests_completed.
+suite replays each conversation on one thread and grades every turn: each per-turn grader reports
+"<grader>" (the mean over turns) and "<grader>_pass" (every turn passed; "conversation_pass" for
+answer_correct), plus two scores for the whole conversation: knowledge_retained and
+requests_completed. Every experiment uses the same evaluator names.
 """
 
 import argparse
@@ -20,7 +21,7 @@ from dotenv import load_dotenv
 
 from src.tracing import setup_tracing
 
-# Before the graders import: the judges read JUDGE_MODELS and the gateway settings from the environment.
+# Before the graders import: the judge reads JUDGE_MODEL and the gateway settings from the environment.
 load_dotenv()
 # Phoenix experiments nest the agent's spans only if they are exported to Phoenix, whatever
 # TRACE_BACKEND the UI and CLI use.
@@ -79,35 +80,44 @@ def conversation_task(input, metadata):
 
 
 def per_turn(grader):
-    """Grade every turn: one result per turn ("<grader> t<n>") and their mean ("<grader>").
+    """Grade every turn of a conversation and report two results under fixed names:
+    "<grader>", the mean of the turn scores (0 to 1), and "<grader>_pass" ("conversation_pass" for
+    answer_correct), 1 only when every turn scored 1.
 
-    Each turn's grader gets the conversation so far as history. A grader that returns a list of
-    named results gets these per name.
-
-    A turn after a pending approval is never reached and scores 0; "not checked" turns are left
-    out of the mean.
+    Each turn's grader gets the conversation so far as history. A turn after a pending approval
+    is never reached and scores 0; "not checked" turns are left out of both. Both explanations list
+    the turn scores and the first failure with its reason; their metadata holds per_turn and
+    first_failed_turn.
     """
+    name = grader.__name__
+    pass_name = "conversation_pass" if name == "answer_correct" else f"{name}_pass"
+
     def evaluate(input, output, expected):
-        results, history = {}, []
+        results, history = [], []
         for number, (text, want) in enumerate(zip(input["turns"], expected["turns"]), start=1):
-            if number <= len(output["turns"]):
-                turn = output["turns"][number - 1]
-                graded = grader({"input": text, "history": [*history]}, turn, want)
-                history += [{"role": "user", "content": text},
-                            {"role": "assistant", "content": turn["answer"]}]
-            else:
-                graded = [EvaluationResult(name=name, score=0.0, explanation="not reached")
-                          for name in results]
-            for result in graded if isinstance(graded, list) else [graded]:
-                name = result.get("name", grader.__name__)
-                results.setdefault(name, []).append({**result, "name": f"{name} t{number}"})
-        means = []
-        for name, turns in results.items():
-            scores = [result["score"] for result in turns if "score" in result]
-            means.append(EvaluationResult(name=name, score=sum(scores) / len(scores),
-                                          explanation=f"mean of {len(scores)} graded turns")
-                         if scores else EvaluationResult(name=name, label="not checked"))
-        return [*(result for turns in results.values() for result in turns), *means]
+            if number > len(output["turns"]):
+                results.append(EvaluationResult(score=0.0, explanation="not reached"))
+                continue
+            turn = output["turns"][number - 1]
+            results.append(grader({"input": text, "history": [*history]}, turn, want))
+            history += [{"role": "user", "content": text},
+                        {"role": "assistant", "content": turn["answer"]}]
+        scores = [result.get("score") for result in results]
+        graded = [score for score in scores if score is not None]
+        if not graded:
+            return [EvaluationResult(name=name, label="not checked"),
+                    EvaluationResult(name=pass_name, label="not checked")]
+        failed = next((number for number, score in enumerate(scores, start=1)
+                       if score is not None and score < 1), None)
+        per_turn_scores = [None if score is None else int(score) for score in scores]
+        explanation = f"turns: {per_turn_scores}; " + (
+            f"first failure: turn {failed} ({results[failed - 1].get('explanation')})" if failed
+            else "no failures")
+        metadata = {"per_turn": per_turn_scores, "first_failed_turn": failed}
+        return [EvaluationResult(name=name, score=sum(graded) / len(graded),
+                                 explanation=explanation, metadata=metadata),
+                EvaluationResult(name=pass_name, score=float(failed is None),
+                                 explanation=explanation, metadata=metadata)]
     return evaluate
 
 

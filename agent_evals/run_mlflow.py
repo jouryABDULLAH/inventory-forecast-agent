@@ -18,7 +18,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-# Before the graders import: the judges read JUDGE_MODELS and the gateway settings.
+# Before the graders import: the judge reads JUDGE_MODEL and the gateway settings.
 load_dotenv()
 # evaluate() would run the first case once more just to check that it emits a trace.
 os.environ.setdefault("MLFLOW_GENAI_EVAL_SKIP_TRACE_VALIDATION", "true")
@@ -78,10 +78,9 @@ def as_scorer(grader):
     @scorer(name=grader.__name__)
     def wrapped(inputs, outputs, expectations):
         result = grader(inputs, outputs, {"state": None, **expectations})
-        feedbacks = [Feedback(name=r.get("name", grader.__name__), value=r["score"],
-                              rationale=r.get("explanation"))
-                     for r in (result if isinstance(result, list) else [result]) if "score" in r]
-        return feedbacks or None
+        if "score" not in result:
+            return None
+        return Feedback(value=result["score"], rationale=result.get("explanation"))
     return wrapped
 
 

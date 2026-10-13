@@ -17,7 +17,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-# Before the graders import: the judges read JUDGE_MODELS and the gateway settings.
+# Before the graders import: the judge reads JUDGE_MODEL and the gateway settings.
 load_dotenv()
 
 from opik import Opik  # noqa: E402
@@ -62,9 +62,10 @@ def as_scorer(grader):
     # No task_span parameter: Opik would then treat every grader as a span metric over the trace.
     def scorer(dataset_item, task_outputs):
         result = grader(dataset_item, task_outputs, dataset_item["expected"])
-        return [ScoreResult(name=r.get("name", grader.__name__), value=r["score"],
-                            reason=r.get("explanation"))
-                for r in (result if isinstance(result, list) else [result]) if "score" in r]
+        if "score" not in result:
+            return []
+        return ScoreResult(name=grader.__name__, value=result["score"],
+                           reason=result.get("explanation"))
     scorer.__name__ = grader.__name__  # Opik names the metric after the function.
     return scorer
 

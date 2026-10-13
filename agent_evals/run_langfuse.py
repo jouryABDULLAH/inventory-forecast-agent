@@ -17,7 +17,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-# Before the graders import: the judges read JUDGE_MODELS and the gateway settings.
+# Before the graders import: the judge reads JUDGE_MODEL and the gateway settings.
 load_dotenv()
 
 from langfuse import Evaluation, Langfuse, get_client  # noqa: E402
@@ -65,9 +65,10 @@ def as_evaluator(grader):
     """Adapt a shared grader; a "not checked" result (no score) records nothing."""
     def evaluator(*, input, output, expected_output, **kwargs):
         result = grader(input, output, expected_output)
-        return [Evaluation(name=r.get("name", grader.__name__), value=r["score"],
-                           comment=r.get("explanation"))
-                for r in (result if isinstance(result, list) else [result]) if "score" in r]
+        if "score" not in result:
+            return []
+        return Evaluation(name=grader.__name__, value=result["score"],
+                          comment=result.get("explanation"))
     evaluator.__name__ = grader.__name__  # Langfuse names a failing evaluator in its log.
     return evaluator
 
