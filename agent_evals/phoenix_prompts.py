@@ -2,6 +2,8 @@
 
     python -m agent_evals.phoenix_prompts seed # register the current prompts in phoenix as "Production"
     python -m agent_evals.phoenix_prompts push route --tag staging -m "Tighten mixed stock/order rule" # push a prompt change / version as "staging"
+    python -m agent_evals.phoenix_prompts promote route # move "production" to the version tagged "staging"
+    python -m agent_evals.phoenix_prompts promote route --version <version id> # or to an exact version (e.g. a rollback)
 
 seed (once): imports every prompt in src.prompts.registry.PROMPTS as inventory-<name> and tags
 that version "production". Running it again adds new versions.
@@ -15,12 +17,12 @@ Iterating on a prompt:
    Always fill the version's description: it is the version's only commit message.
    
 2. Run the experiment once per tag, e.g. for the route prompt:
-       PROMPT_SOURCE=phoenix PROMPT_TAG_ROUTE=production python -m agent_evals.run_phoenix regression --name baseline
-       PROMPT_SOURCE=phoenix PROMPT_TAG_ROUTE=staging    python -m agent_evals.run_phoenix regression --name route-v2
+       PROMPT_SOURCE=phoenix python -m agent_evals.run_phoenix regression --name baseline
+       PROMPT_SOURCE=phoenix python -m agent_evals.run_phoenix regression --name route-v2 --prompt route=staging
 3. Compare the two experiments in Phoenix case by case.
-4. Promote: promote() moves "production" to the candidate (a tag name is unique per prompt);
-   check the Versions tab, then copy the text into the constant in src/prompts and commit, so
-   the fallback and the registry agree.
+4. Promote: promote moves "production" to the candidate (a tag name is unique per prompt) and
+   prints the previous production version, for a rollback with --version. Check the Versions
+   tab, then commit the edited constant in src/prompts, so the fallback and the registry agree.
    Discard: leave the version (the history is immutable) and tag the next candidate "staging".
 """
 
@@ -66,9 +68,13 @@ def push(client: Client, name: str, tag: str, description: str):
     print(name, tag, version.id)
 
 
-def promote(client: Client, version_id: str):
-    """Moves the prompt's "production" tag to this version."""
+def promote(client: Client, name: str, version_id: str | None = None):
+    """Moves inventory-<name>'s "production" tag to version_id, or to the version tagged staging."""
+    prompt = f"inventory-{name}"
+    previous = client.prompts.get(prompt_identifier=prompt, tag="production").id
+    version_id = version_id or client.prompts.get(prompt_identifier=prompt, tag="staging").id
     client.prompts.tags.create(prompt_version_id=version_id, name="production")
+    print(f"{name} production: {previous} -> {version_id}")
 
 
 def main(argv=None):
@@ -81,11 +87,16 @@ def main(argv=None):
     push_parser.add_argument("--tag", default="staging")
     push_parser.add_argument("-m", "--message", required=True,
                              help="The version's description: its commit message")
+    promote_parser = commands.add_parser("promote", help="Move production to a candidate")
+    promote_parser.add_argument("name", choices=list(PROMPTS))
+    promote_parser.add_argument("--version", help="Version ID; default: the version tagged staging")
     args = parser.parse_args(argv)
     if args.command == "seed":
         seed(Client())
-    else:
+    elif args.command == "push":
         push(Client(), args.name, args.tag, args.message)
+    else:
+        promote(Client(), args.name, args.version)
 
 
 if __name__ == "__main__":

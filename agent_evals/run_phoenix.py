@@ -1,8 +1,8 @@
 """Upload an eval dataset to Phoenix and run the agent on it as an experiment.
 
     python -m agent_evals.run_phoenix regression --repeat 3 --name baseline
-    PROMPT_SOURCE=phoenix PROMPT_TAG_ROUTE=production python -m agent_evals.run_phoenix regression --name baseline
-    PROMPT_SOURCE=phoenix PROMPT_TAG_ROUTE=staging    python -m agent_evals.run_phoenix regression --name route-v2
+    PROMPT_SOURCE=phoenix python -m agent_evals.run_phoenix regression --name baseline
+    PROMPT_SOURCE=phoenix python -m agent_evals.run_phoenix regression --name route-v2 --prompt route=staging
 
 The dataset is named inventory-<suite>-<content hash>: an edited JSON file becomes a new
 Phoenix dataset, an unchanged one is reused. Each regression and capability run is also saved
@@ -12,8 +12,10 @@ suite replays each conversation on one thread and grades every turn: each per-tu
 answer_correct), plus two scores for the whole conversation: knowledge_retained and
 requests_completed. Every experiment uses the same evaluator names. The multi_turn_context suite runs one of
 those turns after loading the earlier turns' messages and graph state into a fresh thread.
-The experiment's metadata records the prompt source, tags and Phoenix version IDs
-(src/prompts/registry.py; agent_evals/phoenix_prompts.py manages the versions).
+With PROMPT_SOURCE=phoenix every prompt is pulled at its "production" version; --prompt
+<name>=<tag> pulls one at another tag for this run only. The experiment's metadata records the
+prompt source, tags and Phoenix version IDs (src/prompts/registry.py;
+agent_evals/phoenix_prompts.py manages the versions).
 """
 
 import argparse
@@ -37,7 +39,7 @@ from agent_evals.graders import (  # noqa: E402
     EvaluationResult, answer_correct, knowledge_retained, requests_completed, route_followed,
     state_matches, tools_called)
 from agent_evals.task import run_analysis, run_conversation, run_in_context, run_task  # noqa: E402
-from src.prompts.registry import PROMPTS, prompt_tag, prompt_versions  # noqa: E402
+from src.prompts.registry import PROMPTS, TAGS, prompt_tag, prompt_versions  # noqa: E402
 
 DATASETS = Path(__file__).parent / "datasets"
 TASK_TIMEOUT_SECONDS = 600  # A turn with analysis and an email draft can take minutes.
@@ -139,7 +141,19 @@ def main(argv=None):
     parser.add_argument("--name", required=True, help="Experiment name, e.g. baseline")
     parser.add_argument("--dry-run", type=int, default=0,
                         help="Run N random cases without recording the experiment in Phoenix")
+    parser.add_argument("--prompt", action="append", default=[], metavar="NAME=TAG",
+                        help="Pull one prompt at another tag than production, e.g. analysis=staging")
     args = parser.parse_args(argv)
+    for choice in args.prompt:
+        name, _, tag = choice.partition("=")
+        if name not in PROMPTS or not tag:
+            parser.error(f"--prompt {choice}: expected <name>=<tag>, name one of {list(PROMPTS)}")
+        TAGS[name] = tag
+    if TAGS and os.getenv("PROMPT_SOURCE") != "phoenix":
+        parser.error("--prompt needs PROMPT_SOURCE=phoenix")
+    unresolved = [name for name in TAGS if prompt_versions()[f"{name}_prompt_version_id"] is None]
+    if unresolved:
+        parser.error(f"--prompt: no {[f'inventory-{n}@{TAGS[n]}' for n in unresolved]} in Phoenix")
     graders = [tools_called, answer_correct]
     # The analysis suite calls the analysis agent alone, so there is no route to grade.
     if args.suite != "analysis":

@@ -1,9 +1,9 @@
 """The graph agents' system prompts, from the constants in src/prompts or from Phoenix's registry.
 
 PROMPT_SOURCE=file (the default) uses the constants. PROMPT_SOURCE=phoenix pulls the prompt
-inventory-<name> at the version tagged PROMPT_TAG_<NAME>, else PROMPT_TAG, else "production";
-PROMPT_VERSION_<NAME> pins an exact version ID instead. If Phoenix cannot be reached, the constant
-is used. Each prompt is pulled once per process.
+inventory-<name> at the version tagged "production", or at the tag set in TAGS for this process
+(an experiment's --prompt <name>=<tag>). If Phoenix cannot be reached, the constant is used.
+Each prompt is pulled once per process.
 """
 
 import functools
@@ -19,6 +19,8 @@ from src.prompts.planning import COMPARE_PROMPT, DECOMPOSE_PROMPT, ROUTE_PROMPT
 
 logger = logging.getLogger(__name__)
 
+TAGS: dict[str, str] = {}
+
 PROMPTS = {
     "analysis": ANALYSIS_PROMPT,
     "chatting": CHATTING_PROMPT,
@@ -30,15 +32,12 @@ PROMPTS = {
 
 
 @functools.cache
-def _pull(name: str, tag: str, version_id: str | None):
-    client = Client()
-    if version_id:
-        return client.prompts.get(prompt_version_id=version_id)
-    return client.prompts.get(prompt_identifier=f"inventory-{name}", tag=tag)
+def _pull(name: str, tag: str):
+    return Client().prompts.get(prompt_identifier=f"inventory-{name}", tag=tag)
 
 
 def prompt_tag(name: str) -> str:
-    return os.getenv(f"PROMPT_TAG_{name.upper()}", os.getenv("PROMPT_TAG", "production"))
+    return TAGS.get(name, "production")
 
 
 def get_prompt(name: str) -> tuple[str, str | None]:
@@ -46,7 +45,7 @@ def get_prompt(name: str) -> tuple[str, str | None]:
     if os.getenv("PROMPT_SOURCE", "file") != "phoenix":
         return PROMPTS[name], None
     try:
-        version = _pull(name, prompt_tag(name), os.getenv(f"PROMPT_VERSION_{name.upper()}"))
+        version = _pull(name, prompt_tag(name))
     except Exception as exc:
         logger.warning("Phoenix prompt inventory-%s unavailable (%s); using the constant", name, exc)
         return PROMPTS[name], None
