@@ -28,9 +28,6 @@ from src.tracing import setup_tracing
 
 # Before the graders import: the judge reads JUDGE_MODEL and the gateway settings from the environment.
 load_dotenv()
-# Phoenix experiments nest the agent's spans only if they are exported to Phoenix, whatever
-# TRACE_BACKEND the UI and CLI use.
-os.environ["TRACE_BACKEND"] = "phoenix"
 # Before the graph is built: the experiment nests the agent's LangChain spans under each task span.
 tracer_provider = setup_tracing()
 
