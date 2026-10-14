@@ -85,7 +85,8 @@ def _compact(record: dict | None) -> dict | None:
             verified.setdefault("saved_proposal_ids", []).append(proposal_id)
         elif result["tool_name"] == "draft_email" and succeeded and output.get("status") == "draft":
             verified["email_draft"] = {key: output["draft"][key] for key in
-                                       ("id", "version", "status", "recipient_email", "subject")}
+                                       ("id", "version", "status", "recipient_email", "subject",
+                                        "cc_email") if key in output["draft"]}
         elif result["tool_name"] == "send_email":
             sent = succeeded and output.get("status") == "sent" and output.get("message_id")
             verified["email"] = (
@@ -405,6 +406,11 @@ def build_graph(
                 reply += " The remaining steps of your request will run after it is sent."
             logger.info("chatting | final respond | %s", preview(reply))
             reply = translator.translate(reply, state["response_language"], config)
+            labels = (("Cc", "Subject") if state["response_language"] == "English"
+                      else ("نسخة إلى", "الموضوع"))
+            fields = [f"- {label}: {draft[key]}" for label, key in zip(labels, ("cc_email", "subject"))
+                      if draft.get(key)]
+            reply = "\n\n".join([reply, "\n".join(fields)]) if fields else reply
             return {**languages, "messages": [AIMessage(content=reply)], "phase": "intake",
                     "task": None, "specialist_instruction": None}
         if responding and email_outcomes:

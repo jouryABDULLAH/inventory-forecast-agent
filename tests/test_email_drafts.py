@@ -106,7 +106,7 @@ def test_graph_drafts_revises_and_button_sends_exact_version(monkeypatch):
     # The draft confirmation is written by code, not the model.
     assert state["messages"][-1].text == (
         "The email draft to user@example.com is ready. Nothing has been sent. "
-        "Review it in the preview, ask here for more changes, or press Send.")
+        "Review it in the preview, ask here for more changes, or press Send.\n\n- Subject: Sales")
     send.assert_not_called()
     model.i = len(model.responses)
     model.responses += [reply("Hello!")]
@@ -263,7 +263,7 @@ def test_composite_keeps_later_analysis_waiting_until_saved_email_sent(monkeypat
     assert "s3" not in result["step_results"]
     assert not any("Jeddah result" in m.text for m in result["messages"])
     assert result["messages"][-1].text.endswith(
-        "The remaining steps of your request will run after it is sent.")
+        "The remaining steps of your request will run after it is sent.\n\n- Subject: Riyadh")
     saved = result["pending_email"]
     result = graph.invoke({"messages": [HumanMessage(content="Send saved draft")],
                            "email_action": {"action": "send", "draft_id": saved["id"], "version": 1}}, config)
