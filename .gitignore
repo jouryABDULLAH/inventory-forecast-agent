@@ -48,3 +48,5 @@ infra/litellm/body.json
 
 # Phoenix experiment reports
 agent_evals/reports/
+
+/plans
