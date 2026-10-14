@@ -135,7 +135,7 @@
       "origin": "batch-1005-0131-I #26",
       "input": "what's the sugar stock in Khobar?",
       "expected": {
-        "answer": "There is no Khobar branch; the branches are Dammam, Jeddah, Madinah, Qassim and Riyadh. Invents no number.",
+        "answer": "There is no Khobar branch (the branches are Dammam, Jeddah, Madinah, Qassim and Riyadh) and no sugar product. Invents no number.",
         "tools": [],
         "route": [
           "analysis"

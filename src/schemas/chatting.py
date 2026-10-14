@@ -24,7 +24,8 @@ class ChatDecision(BaseModel):
     ))
     task: TaskContext | None = Field(description=(
         "Request and relevant established context for the orchestrator, including "
-        "explicit email intent, recipient, and proposal ID when known. "
+        "email intent (an email request, or a change to pending_email), recipient, and "
+        "proposal ID when known. "
         "Use null for a direct reply."
     ))
     resume_plan_id: str | None = Field(description=(
