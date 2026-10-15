@@ -8,9 +8,9 @@ python -m evalkit run [suite] [--reps N] [--name NAME] [--dry-run N] [--cases ID
 python -m evalkit fetch <experiment-id>
 python -m evalkit failures <run folder>
 python -m evalkit analyze <run folder>
-python -m evalkit scan [--set KEY=VALUE ...]
-python -m evalkit diff <snapshot-id> [<snapshot-id>] [--set KEY=VALUE ...]
-python -m evalkit restore <snapshot-id> [--set KEY=VALUE ...]
+python -m evalkit scan
+python -m evalkit diff <snapshot-id> [<snapshot-id>]
+python -m evalkit restore <snapshot-id>
 ```
 
 `run` does the eval run, then failure extraction, then error analysis.
@@ -25,6 +25,9 @@ prefix = "inventory"            # Phoenix dataset names: <prefix>-<suite>-<conte
 model = "groq/minimaxai/minimax-m2.7"  # error analysis model, via LITELLM_BASE_URL/LITELLM_API_KEY
 snapshots = "agent_evals/artifacts/snapshots"  # where snapshot.json files go
 graph = "src/graph.py"          # file that builds the graph, for the component map
+
+[tool.evalkit.prompts]          # name = "module:attribute": a string, or a function returning one
+chatting = "src.prompts.chatting_prompt:CHATTING_PROMPT"
 
 [tool.evalkit.agent]            # the agent's files by kind (globs); the scanner versions these
 prompts = ["src/prompts/*.py"]
@@ -53,8 +56,7 @@ SUITES = {
 - Without `examples`, a case's `input` becomes `{"input": case["input"]}`, its `expected` is the
   expected output, and every other key is metadata.
 - `setup` runs before the experiment and receives the `--set` values. Use it to start tracing
-  and apply project options; what it returns is saved in `manifest.json`. Its `"prompts"` key,
-  `{name: Phoenix prompt version ID}`, is part of the agent version the scanner records.
+  and apply project options; what it returns is saved in `manifest.json`.
 
 ## Multi-turn grading: `evalkit.per_turn.per_turn(grader, pass_name=None)`
 
@@ -93,9 +95,15 @@ between runs. Issues the grouping leaves out are listed as `uncategorized`.
 ## Versions (snapshots)
 
 `run` scans the agent first. The snapshot ID is a hash of the files in `[tool.evalkit.agent]`
-(uncommitted changes included) and the setup's prompt versions: the same content always gives
-the same ID, and any change to a file's content or a prompt version gives a new one. A run on
-unchanged content reuses the existing snapshot.
+(uncommitted changes included) and each prompt's final text from `[tool.evalkit.prompts]`: the
+same content always gives the same ID, and any change gives a new one. A run on unchanged
+content reuses the existing snapshot.
+
+Prompts are versioned in Phoenix by the scanner: evalkit imports each listed prompt (so it can
+be built any way: f-strings, joined strings, text read from a file, a function) and, for a new
+snapshot, pushes every prompt whose text differs from the newest version of `<prefix>-<name>`
+as a new version described "evalkit snapshot <id>". The agent runs on its own prompts; no
+registry or push step is needed.
 
 - Git stores the files as a commit under `refs/evalkit/<id>`, outside every branch: not in
   `git log` or `git branch`, not pushed by default (`git push origin 'refs/evalkit/*'` shares
@@ -114,6 +122,6 @@ python -m evalkit diff a1b2c3d4e5f6                # from that version to the cu
 python -m evalkit restore a1b2c3d4e5f6             # write its files back (scans the current state first)
 ```
 
-`restore` doesn't delete files added after the snapshot (it lists them) and doesn't change
-prompts: run with `--set prompt.<name>=<tag>` instead. Plain git works too:
+`diff` shows file lines, then each changed prompt's final text. `restore` brings prompt files
+back with the rest and doesn't delete files added after the snapshot (it lists them). Plain git works too:
 `git diff refs/evalkit/<id1> refs/evalkit/<id2>`.

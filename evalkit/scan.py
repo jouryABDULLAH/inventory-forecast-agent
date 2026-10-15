@@ -6,9 +6,12 @@ The agent's files are listed by kind in [tool.evalkit.agent] in pyproject.toml, 
     prompts = ["src/prompts/*.py"]
     nodes = ["src/graph.py", "src/agents/*.py"]
 
-A snapshot is the current content of those files, uncommitted changes included, plus the
-Phoenix prompt versions the suite's setup returns under "prompts". Its ID is a hash of both, so
-the same content always gives the same ID and unrelated commits give none. The files are stored
+The prompts are listed by name in [tool.evalkit.prompts] as "module:name", a string or a
+function without arguments that returns one; evalkit imports it, so the prompt can be built in
+any way. A snapshot is the current content of the files, uncommitted changes included, plus each
+prompt's final text. Its ID is a hash of both, so the same content always gives the same ID and
+unrelated commits give none. A new snapshot pushes every changed prompt to Phoenix as a new
+version of <prefix>-<name> and records the version IDs. The files are stored
 by git as a commit under refs/evalkit/<id>, outside every branch; the index, branches and history
 are not touched. snapshot.json, in [tool.evalkit] snapshots, holds the files by kind, the prompt
 versions, the branch and commit the snapshot was taken on, and the runs that used it.
@@ -25,6 +28,7 @@ it touches itself.
 import ast
 import difflib
 import hashlib
+import importlib
 import json
 import os
 import subprocess
@@ -32,7 +36,7 @@ import tempfile
 from datetime import datetime
 from pathlib import Path
 
-from evalkit.run import config, load_suites
+from evalkit.run import config
 
 
 def git(*args: str, env: dict | None = None) -> str:
@@ -58,10 +62,48 @@ def snapshot_id(tree: str, prompts: dict) -> str:
     return hashlib.sha256(content.encode()).hexdigest()[:12]
 
 
-def current_prompts(settings: dict) -> dict:
-    project = config()
-    suite = load_suites(project)[project["default"]]
-    return suite["setup"](settings).get("prompts", {}) if "setup" in suite else {}
+def prompt_texts(project: dict) -> dict[str, str]:
+    """Each prompt in [tool.evalkit.prompts] ("module:name") as its final text. The target is a
+    string, or a function without arguments that returns one, however it is built."""
+    texts = {}
+    for name, target in project.get("prompts", {}).items():
+        module, _, attribute = target.partition(":")
+        value = getattr(importlib.import_module(module), attribute)
+        texts[name] = value() if callable(value) else value
+    return texts
+
+
+def system_text(data: dict) -> str:
+    return "\n".join(message["content"] for message in data["template"].get("messages", [])
+                     if message["role"] == "system" and isinstance(message["content"], str))
+
+
+def sync_prompts(project: dict, texts: dict, identifier: str) -> dict[str, str]:
+    """Each prompt's Phoenix version ID. A prompt whose text differs from the newest version of
+    <prefix>-<name> (or that Phoenix doesn't have yet) gets a new version first."""
+    from phoenix.client import Client
+    from phoenix.client.types import PromptVersion
+    client = Client()
+    versions = {}
+    for name, text in texts.items():
+        identifier_name = f"{project['prefix']}-{name}"
+        try:
+            latest = client.prompts.get(prompt_identifier=identifier_name)
+        except Exception:
+            latest = None
+        data = latest._dumps() if latest else {}
+        if latest and system_text(data) == text:
+            versions[name] = latest.id
+            continue
+        version = PromptVersion(
+            [{"role": "system", "content": text}],
+            model_name=data.get("model_name", "unspecified"),
+            model_provider=data.get("model_provider", "OPENAI"),
+            template_format="NONE",
+            description=f"evalkit snapshot {identifier}")
+        versions[name] = client.prompts.create(name=identifier_name, version=version).id
+        print(f"  prompt {name}: new Phoenix version {versions[name]}")
+    return versions
 
 
 def state_access(function: ast.FunctionDef, functions: dict, seen: set,
@@ -116,7 +158,7 @@ def state_access(function: ast.FunctionDef, functions: dict, seen: set,
     return reads, {key for key in writes if isinstance(key, str)}
 
 
-def components(project: dict, prompts: dict) -> dict:
+def components(project: dict, prompts: list) -> dict:
     trees = {path: ast.parse(Path(path).read_text(encoding="utf-8"))
              for paths in agent_files(project).values() for path in paths
              if path.endswith(".py")}
@@ -180,18 +222,21 @@ def snapshot_path(identifier: str) -> Path:
     return Path(config()["snapshots"]) / identifier / "snapshot.json"
 
 
-def scan(prompts: dict) -> str | None:
+def scan() -> str | None:
     project = config()
     files = agent_files(project)
     if not files:
         return None
     tree = write_tree([path for paths in files.values() for path in paths])
-    identifier = snapshot_id(tree, prompts)
+    texts = prompt_texts(project)
+    identifier = snapshot_id(tree, {name: hashlib.sha256(text.encode()).hexdigest()
+                                    for name, text in texts.items()})
     path = snapshot_path(identifier)
-    parts = components(project, prompts)
+    parts = components(project, sorted(texts))
     print(describe(identifier, not path.exists(), parts))
     if path.exists():
         return identifier
+    prompts = sync_prompts(project, texts, identifier) if texts else {}
     commit = git("commit-tree", tree, "-m", f"evalkit snapshot {identifier}")
     git("update-ref", f"refs/evalkit/{identifier}", commit)
     blobs = dict(line.split(" ", 2)[2].split("\t")[::-1]
@@ -220,49 +265,42 @@ def link(identifier: str, folder: Path, manifest: dict):
     path.write_text(json.dumps(snapshot, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-def prompt_text(client, version_id: str | None) -> list[str]:
-    if not version_id:
-        return []
-    data = client.prompts.get(prompt_version_id=version_id)._dumps()
-    lines = [f"description: {data.get('description')}"]
-    for message in data["template"].get("messages", []):
-        content = message["content"]
-        text = content if isinstance(content, str) else json.dumps(content, ensure_ascii=False,
-                                                                     indent=2)
-        lines += [f"[{message['role']}]", *text.splitlines()]
-    return lines
+def prompt_text(client, version_id: str | None) -> str:
+    return system_text(client.prompts.get(prompt_version_id=version_id)._dumps()) if version_id         else ""
 
 
-def diff(first: str, second: str | None = None, settings: dict | None = None) -> str:
-    """Changes from snapshot `first` to snapshot `second`, or to the current files and prompts."""
+def diff(first: str, second: str | None = None) -> str:
+    """Changes from snapshot `first` to snapshot `second`, or to the current files and prompts:
+    the files' lines, then each changed prompt's final text (from its Phoenix version)."""
+    from phoenix.client import Client
     old = json.loads(snapshot_path(first).read_text(encoding="utf-8"))
+    client = Client()
     if second:
         new = json.loads(snapshot_path(second).read_text(encoding="utf-8"))
-        new_tree, new_prompts = new["git"]["ref"], new["prompts"]
+        new_tree = new["git"]["ref"]
+        new_texts = {name: prompt_text(client, version) for name, version in new["prompts"].items()
+                     if version != old["prompts"].get(name)}
     else:
         files = agent_files(config())
         new_tree = write_tree([path for paths in files.values() for path in paths])
-        new_prompts = current_prompts(settings or {})
+        new_texts = prompt_texts(config())
     parts = [git("diff", old["git"]["ref"], new_tree)]
-    changed = sorted(name for name in {*old["prompts"], *new_prompts}
-                     if old["prompts"].get(name) != new_prompts.get(name))
-    if changed:
-        from phoenix.client import Client
-        client = Client()
-        for name in changed:
-            parts.append(f"prompt {name}: {old['prompts'].get(name)} -> {new_prompts.get(name)}")
-            parts += difflib.unified_diff(prompt_text(client, old["prompts"].get(name)),
-                                          prompt_text(client, new_prompts.get(name)),
+    for name in sorted({*old["prompts"], *new_texts}):
+        before = prompt_text(client, old["prompts"].get(name))
+        after = new_texts.get(name, before)
+        if before != after:
+            parts.append(f"prompt {name}:")
+            parts += difflib.unified_diff(before.splitlines(), after.splitlines(),
                                           f"{name}@{first}", f"{name}@{second or 'current'}",
                                           lineterm="")
     return "\n".join(part for part in parts if part) or "no changes"
 
 
-def restore(identifier: str, settings: dict | None = None) -> tuple[str | None, list[str]]:
+def restore(identifier: str) -> tuple[str | None, list[str]]:
     """Write the snapshot's files back. The current state is scanned first, so it can be restored
     too. Returns that snapshot's ID and the current files the snapshot doesn't have (left as is).
-    Prompts are not restored: run with --set prompt.<name>=<tag> instead."""
-    before = scan(current_prompts(settings or {}))
+    Prompts come back with their files; Phoenix keeps every version."""
+    before = scan()
     ref = json.loads(snapshot_path(identifier).read_text(encoding="utf-8"))["git"]["ref"]
     paths = git("ls-tree", "-r", "--name-only", ref).splitlines()
     git("restore", f"--source={ref}", "--worktree", "--", *paths)

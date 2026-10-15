@@ -112,7 +112,7 @@ def run(suite_name: str, *, repetitions: int = 1, name: str | None = None, dry_r
         raise ValueError(f"suite {suite_name!r} has no setup to receive {settings}")
     metadata = suite["setup"](settings) if "setup" in suite else {}
     from evalkit.scan import link, scan
-    snapshot = scan(metadata.get("prompts", {}))
+    snapshot = scan()
     now = datetime.now()
     name = name or default_name(settings, repetitions, now)
     client = Client()

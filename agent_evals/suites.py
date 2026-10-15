@@ -1,8 +1,7 @@
 """The inventory agent's eval suites for evalkit (python -m evalkit run <suite>).
 
-Every run pulls the prompts from Phoenix at their "production" version; --set prompt.<name>=<tag>
-pulls one at another tag. setup returns the prompt tags and, under "prompts", the Phoenix version
-IDs that evalkit's scanner records in the snapshot.
+The agent runs on the prompts in src/prompts; evalkit's scanner versions them in Phoenix
+([tool.evalkit.prompts] in pyproject.toml).
 """
 
 import os
@@ -12,7 +11,6 @@ from agent_evals.graders import (
     tools_called)
 from agent_evals.task import run_analysis, run_conversation, run_in_context, run_task
 from evalkit.per_turn import per_turn
-from src.prompts.registry import PROMPTS, TAGS, prompt_tag, prompt_versions
 from src.tracing import setup_tracing
 
 DATASETS = "agent_evals/datasets"
@@ -23,21 +21,11 @@ METADATA = ("id", "source", "origin", "suite", "category", "grader")
 
 
 def setup(settings):
-    os.environ["PROMPT_SOURCE"] = "phoenix"
-    for key, tag in settings.items():
-        name = key.removeprefix("prompt.")
-        if not key.startswith("prompt.") or name not in PROMPTS:
-            raise ValueError(f"--set {key}: expected prompt.<name>, name one of {list(PROMPTS)}")
-        TAGS[name] = tag
-    versions = prompt_versions()
-    unresolved = [f"inventory-{name}@{prompt_tag(name)}" for name in PROMPTS
-                  if versions[f"{name}_prompt_version_id"] is None]
-    if unresolved:
-        raise ValueError(f"not in Phoenix: {unresolved}")
+    if settings:
+        raise ValueError(f"no --set options in this project: {settings}")
+    os.environ["PROMPT_SOURCE"] = "file"
     setup_tracing()
-    return {"prompt_source": "phoenix",
-            "prompt_tags": {name: prompt_tag(name) for name in PROMPTS},
-            "prompts": {name: versions[f"{name}_prompt_version_id"] for name in PROMPTS}}
+    return {"prompt_source": "file"}
 
 
 def split_turn(case):

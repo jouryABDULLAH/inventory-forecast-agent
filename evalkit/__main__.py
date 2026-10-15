@@ -5,9 +5,9 @@
     python -m evalkit fetch <experiment-id>
     python -m evalkit failures <run folder>
     python -m evalkit analyze <run folder>
-    python -m evalkit scan [--set KEY=VALUE ...]
-    python -m evalkit diff <snapshot-id> [<snapshot-id>] [--set KEY=VALUE ...]
-    python -m evalkit restore <snapshot-id> [--set KEY=VALUE ...]
+    python -m evalkit scan
+    python -m evalkit diff <snapshot-id> [<snapshot-id>]
+    python -m evalkit restore <snapshot-id>
 
 run: the suite defaults to [tool.evalkit] default in pyproject.toml; each --set is passed to the
 suite's setup; --cases runs only those case IDs, recorded as their own Phoenix dataset. Failure
@@ -15,8 +15,8 @@ extraction and error analysis follow the run. fetch: saves an experiment already
 run folder. failures: writes the folder's failing runs, with their spans, to failures.json.
 analyze: writes error_analysis.json and error_report.md from failures.json. scan: records the current agent version (run does this too). diff: what changed
 between two snapshots, or from one to the current files and prompts. restore: writes a
-snapshot's files back, after scanning the current state. scan, diff and restore get the prompt
-versions from the default suite's setup, with the --set values.
+snapshot's files back, after scanning the current state. A new snapshot pushes changed prompts
+([tool.evalkit.prompts]) to Phoenix as new versions.
 """
 
 import argparse
@@ -51,8 +51,6 @@ def main(argv=None):
     diff_parser.add_argument("snapshots", nargs="+", metavar="snapshot-id")
     restore_parser = commands.add_parser("restore", help="Write a snapshot's files back")
     restore_parser.add_argument("snapshot")
-    for command_parser in (scan_parser, diff_parser, restore_parser):
-        command_parser.add_argument("--set", action="append", default=[], metavar="KEY=VALUE")
     args = parser.parse_args(argv)
     sys.stdout.reconfigure(encoding="utf-8")
     sys.stderr.reconfigure(encoding="utf-8")
@@ -71,29 +69,30 @@ def main(argv=None):
         print(f"error report: {analyze(args.folder)}")
         return
 
+    if args.command == "scan":
+        from evalkit.scan import scan
+        print(f"snapshot: {scan()}")
+        return
+    if args.command == "diff":
+        from evalkit.scan import diff
+        if len(args.snapshots) > 2:
+            parser.error("diff takes one or two snapshot IDs")
+        print(diff(*args.snapshots))
+        return
+    if args.command == "restore":
+        from evalkit.scan import restore
+        before, extra = restore(args.snapshot)
+        print(f"restored {args.snapshot}; the previous state is snapshot {before}")
+        if extra:
+            print("not in that snapshot, left as is: " + ", ".join(extra))
+        return
+
     settings = {}
     for choice in args.set:
         key, _, value = choice.partition("=")
         if not key or not value:
             parser.error(f"--set {choice}: expected KEY=VALUE")
         settings[key] = value
-    if args.command == "scan":
-        from evalkit.scan import current_prompts, scan
-        print(f"snapshot: {scan(current_prompts(settings))}")
-        return
-    if args.command == "diff":
-        from evalkit.scan import diff
-        if len(args.snapshots) > 2:
-            parser.error("diff takes one or two snapshot IDs")
-        print(diff(*args.snapshots, settings=settings))
-        return
-    if args.command == "restore":
-        from evalkit.scan import restore
-        before, extra = restore(args.snapshot, settings)
-        print(f"restored {args.snapshot}; the previous state is snapshot {before}")
-        if extra:
-            print("not in that snapshot, left as is: " + ", ".join(extra))
-        return
     from evalkit.run import config, load_suites, run
 
     project = config()
