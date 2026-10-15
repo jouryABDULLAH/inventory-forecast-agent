@@ -1,6 +1,7 @@
 """evalkit commands:
 
-    python -m evalkit run [suite] [--reps N] [--name NAME] [--dry-run N] [--set KEY=VALUE ...]
+    python -m evalkit run [suite] [--reps N] [--name NAME] [--dry-run N] [--cases ID,...]
+                          [--set KEY=VALUE ...]
     python -m evalkit fetch <experiment-id>
     python -m evalkit failures <run folder>
     python -m evalkit analyze <run folder>
@@ -9,9 +10,9 @@
     python -m evalkit restore <snapshot-id> [--set KEY=VALUE ...]
 
 run: the suite defaults to [tool.evalkit] default in pyproject.toml; each --set is passed to the
-suite's setup, and failure extraction and error analysis follow the run. fetch: saves an
-experiment already in Phoenix as a run folder. failures: writes the folder's failing runs, with
-their spans, to failures.json. analyze: writes error_analysis.json and error_report.md from
+suite's setup; --cases runs only those case IDs, recorded as their own Phoenix dataset. Failure
+extraction and error analysis follow the run. fetch: saves an experiment already in Phoenix as a
+run folder. failures: writes the folder's failing runs, with their spans, to failures.json. analyze: writes error_analysis.json and error_report.md from
 failures.json. scan: records the current agent version (run does this too). diff: what changed
 between two snapshots, or from one to the current files and prompts. restore: writes a
 snapshot's files back, after scanning the current state. scan, diff and restore get the prompt
@@ -35,6 +36,8 @@ def main(argv=None):
     run_parser.add_argument("--name")
     run_parser.add_argument("--dry-run", type=int, default=0, metavar="N",
                             help="Run N random cases without recording the experiment in Phoenix")
+    run_parser.add_argument("--cases", metavar="ID,...",
+                            help="Run only these case IDs (recorded, unlike --dry-run)")
     run_parser.add_argument("--set", action="append", default=[], metavar="KEY=VALUE")
     fetch_parser = commands.add_parser("fetch", help="Save an existing experiment as a run folder")
     fetch_parser.add_argument("experiment_id")
@@ -96,7 +99,7 @@ def main(argv=None):
     if suite not in suites:
         sys.exit(f"Choose a suite: {', '.join(suites)}")
     folder = run(suite, repetitions=args.reps, name=args.name, dry_run=args.dry_run,
-                 settings=settings)
+                 settings=settings, case_ids=args.cases.split(",") if args.cases else None)
     print(f"results: {folder}")
     from evalkit.failures import failures
     print(f"failures: {failures(folder)}")

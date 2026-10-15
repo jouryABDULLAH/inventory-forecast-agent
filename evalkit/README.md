@@ -4,7 +4,7 @@ Runs an eval suite as a Phoenix experiment and saves what was run and what faile
 owns its datasets, tasks and graders; evalkit only knows Phoenix.
 
 ```
-python -m evalkit run [suite] [--reps N] [--name NAME] [--dry-run N] [--set KEY=VALUE ...]
+python -m evalkit run [suite] [--reps N] [--name NAME] [--dry-run N] [--cases ID,...] [--set KEY=VALUE ...]
 python -m evalkit fetch <experiment-id>
 python -m evalkit failures <run folder>
 python -m evalkit analyze <run folder>

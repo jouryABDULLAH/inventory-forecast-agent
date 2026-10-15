@@ -43,18 +43,28 @@ def default_split(case: dict) -> tuple[dict, dict, dict]:
     return {"input": case["input"]}, case["expected"], metadata
 
 
-def phoenix_dataset(client: Client, prefix: str, suite_name: str, suite: dict):
+def phoenix_dataset(client: Client, prefix: str, suite_name: str, suite: dict,
+                    case_ids: list[str] | None = None):
     path = Path(suite["dataset"])
     text = path.read_text(encoding="utf-8")
-    name = f"{prefix}-{suite_name}-{hashlib.sha256(text.encode()).hexdigest()[:8]}"
+    cases = json.loads(text)["cases"]
+    if case_ids:
+        unknown = set(case_ids) - {case.get("id") for case in cases}
+        if unknown:
+            raise ValueError(f"not in {path.as_posix()}: {sorted(unknown)}")
+        cases = [case for case in cases if case.get("id") in case_ids]
+    content = text + ",".join(sorted(case_ids or []))
+    name = f"{prefix}-{suite_name}-{hashlib.sha256(content.encode()).hexdigest()[:8]}"
     try:
         return client.datasets.get_dataset(dataset=name)
     except ValueError:
         split = suite.get("examples", default_split)
-        inputs, outputs, metadata = zip(*(split(case) for case in json.loads(text)["cases"]))
+        inputs, outputs, metadata = zip(*(split(case) for case in cases))
+        description = f"{suite_name} cases from {path.as_posix()}"
         return client.datasets.create_dataset(
             name=name, inputs=list(inputs), outputs=list(outputs), metadata=list(metadata),
-            dataset_description=f"{suite_name} cases from {path.as_posix()}")
+            dataset_description=description + (f" (only {', '.join(case_ids)})" if case_ids
+                                                else ""))
 
 
 def default_name(settings: dict, repetitions: int, now: datetime) -> str:
@@ -94,7 +104,7 @@ def results(dataset, experiment) -> list[dict]:
 
 
 def run(suite_name: str, *, repetitions: int = 1, name: str | None = None, dry_run: int = 0,
-        settings: dict | None = None) -> Path:
+        settings: dict | None = None, case_ids: list[str] | None = None) -> Path:
     project = config()
     suite = load_suites(project)[suite_name]
     settings = settings or {}
@@ -106,7 +116,7 @@ def run(suite_name: str, *, repetitions: int = 1, name: str | None = None, dry_r
     now = datetime.now()
     name = name or default_name(settings, repetitions, now)
     client = Client()
-    dataset = phoenix_dataset(client, project["prefix"], suite_name, suite)
+    dataset = phoenix_dataset(client, project["prefix"], suite_name, suite, case_ids)
     experiment = client.experiments.run_experiment(
         dataset=dataset, task=suite["task"], evaluators=suite["evaluators"],
         experiment_name=name, experiment_metadata=metadata, repetitions=repetitions,
@@ -124,6 +134,7 @@ def run(suite_name: str, *, repetitions: int = 1, name: str | None = None, dry_r
         "project": experiment["project_name"],
         "repetitions": repetitions,
         "dry_run": dry_run,
+        "cases": case_ids,
         "evaluators": [evaluator.__name__ for evaluator in suite["evaluators"]],
         "settings": settings,
         "metadata": metadata,
