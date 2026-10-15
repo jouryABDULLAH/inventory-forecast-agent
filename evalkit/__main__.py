@@ -12,14 +12,15 @@
 run: the suite defaults to [tool.evalkit] default in pyproject.toml; each --set is passed to the
 suite's setup; --cases runs only those case IDs, recorded as their own Phoenix dataset. Failure
 extraction and error analysis follow the run. fetch: saves an experiment already in Phoenix as a
-run folder. failures: writes the folder's failing runs, with their spans, to failures.json. analyze: writes error_analysis.json and error_report.md from
-failures.json. scan: records the current agent version (run does this too). diff: what changed
+run folder. failures: writes the folder's failing runs, with their spans, to failures.json.
+analyze: writes error_analysis.json and error_report.md from failures.json. scan: records the current agent version (run does this too). diff: what changed
 between two snapshots, or from one to the current files and prompts. restore: writes a
 snapshot's files back, after scanning the current state. scan, diff and restore get the prompt
 versions from the default suite's setup, with the --set values.
 """
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
@@ -53,6 +54,8 @@ def main(argv=None):
     for command_parser in (scan_parser, diff_parser, restore_parser):
         command_parser.add_argument("--set", action="append", default=[], metavar="KEY=VALUE")
     args = parser.parse_args(argv)
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
     load_dotenv()
 
     if args.command == "fetch":
@@ -102,7 +105,15 @@ def main(argv=None):
                  settings=settings, case_ids=args.cases.split(",") if args.cases else None)
     print(f"results: {folder}")
     from evalkit.failures import failures
-    print(f"failures: {failures(folder)}")
+    failures_path = failures(folder)
+    print(f"failures: {failures_path}")
+    measured = json.loads(failures_path.read_text(encoding="utf-8"))["metrics"]
+    print(f"accuracy: {measured['runs_passed']} runs passed ({measured['run_pass_rate']:.0%}), "
+          f"{measured['cases_passed']} cases passed ({measured['case_pass_rate']:.0%})")
+    for name, values in measured["evaluators"].items():
+        if values["graded"]:
+            print(f"  {name}: pass rate {values['pass_rate']:.0%}, "
+                  f"mean {values['mean_score']:.2f}")
     from evalkit.analyze import analyze
     print(f"error report: {analyze(folder)}")
 

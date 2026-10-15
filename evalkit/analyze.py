@@ -252,6 +252,19 @@ def markdown(manifest: dict, report: dict, analysis: dict, previous: list[dict])
     lines = [f"# Error report: {manifest['suite']} / {manifest['name']}", ""]
     if manifest.get("url"):
         lines += [f"Experiment: {manifest['url']}", ""]
+    lines += [f"Experiment ID: `{report['experiment_id']}` · snapshot: "
+              f"`{manifest.get('snapshot_id')}`", ""]
+    if report.get("metrics"):
+        measured = report["metrics"]
+        lines += [f"**Accuracy:** {measured['runs_passed']}/{summary['runs']} runs passed "
+                  f"({measured['run_pass_rate']:.0%}), {measured['cases_passed']} cases fully "
+                  f"passed ({measured['case_pass_rate']:.0%}).", "",
+                  "| Evaluator | Pass rate | Mean score | Graded | Errors |", "|---|---|---|---|---|"]
+        lines += [f"| {name} | {values['pass_rate']:.0%} | {values['mean_score']:.2f} | "
+                  f"{values['graded']} | {values['errors']} |" if values["graded"] else
+                  f"| {name} | - | - | 0 | {values['errors']} |"
+                  for name, values in measured["evaluators"].items()]
+        lines.append("")
     lines += [f"{summary['failed_runs']} of {summary['runs']} runs failed: "
               f"{summary['failed_cases']} cases ({summary['consistent_cases']} consistent, "
               f"{summary['flaky_cases']} flaky), {len(issues)} issues.", ""]

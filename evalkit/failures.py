@@ -2,7 +2,9 @@
 
 A run (one case in one repetition) fails when its task errored, an evaluator errored, or any
 evaluator scored below 1. A score of None ("not checked") is not a failure. A failing case is
-"consistent" when every repetition failed and "flaky" when only some did.
+"consistent" when every repetition failed and "flaky" when only some did. "metrics" holds the
+experiment's accuracy: the share of runs and of cases that passed, and per evaluator the mean
+score and the share of graded runs that scored 1.
 
 Values repeated across LLM calls (input messages, tool schemas and invocation parameters) are
 stored once under "references" and replaced in each span by "<ref:R1>", "<ref:R2>", ... An LLM
@@ -60,6 +62,30 @@ def replace_repeated(spans: list[dict], references: dict, ids: dict):
             attributes[key] = f"<ref:{ids[digest]}>"
 
 
+def metrics(rows: list[dict], failed_per_case: Counter) -> dict:
+    cases = {row["example_id"] for row in rows}
+    passed_runs = sum(1 for row in rows if not reasons(row))
+    evaluators = {}
+    for row in rows:
+        for evaluation in row["evaluations"]:
+            evaluators.setdefault(evaluation["name"], []).append(evaluation)
+    return {
+        "run_pass_rate": round(passed_runs / len(rows), 3) if rows else None,
+        "runs_passed": passed_runs,
+        "case_pass_rate": round(1 - len(failed_per_case) / len(cases), 3) if cases else None,
+        "cases_passed": len(cases) - len(failed_per_case),
+        "evaluators": {name: {
+            "mean_score": round(sum(scores) / len(scores), 3) if scores else None,
+            "pass_rate": round(sum(1 for score in scores if score >= 1) / len(scores), 3)
+            if scores else None,
+            "graded": len(scores),
+            "errors": sum(1 for evaluation in evaluations if evaluation["error"]),
+        } for name, evaluations in evaluators.items()
+            for scores in [[evaluation["score"] for evaluation in evaluations
+                            if evaluation["score"] is not None and not evaluation["error"]]]},
+    }
+
+
 def failures(folder: Path) -> Path:
     manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
     rows = json.loads((folder / "results.json").read_text(encoding="utf-8"))
@@ -79,6 +105,7 @@ def failures(folder: Path) -> Path:
     report = {
         "experiment_id": manifest["experiment_id"],
         "suite": manifest["suite"],
+        "metrics": metrics(rows, failed_per_case),
         "summary": {
             "runs": len(rows),
             "failed_runs": len(failing),

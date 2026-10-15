@@ -24,6 +24,7 @@ default = "regression"          # suite used when none is given
 prefix = "inventory"            # Phoenix dataset names: <prefix>-<suite>-<content hash>
 model = "groq/minimaxai/minimax-m2.7"  # error analysis model, via LITELLM_BASE_URL/LITELLM_API_KEY
 snapshots = "agent_evals/artifacts/snapshots"  # where snapshot.json files go
+graph = "src/graph.py"          # file that builds the graph, for the component map
 
 [tool.evalkit.agent]            # the agent's files by kind (globs); the scanner versions these
 prompts = ["src/prompts/*.py"]
@@ -77,6 +78,9 @@ Each turn's grader gets `{"input": message, "history": [earlier user/assistant m
 | `error_analysis.json` | `run`, `analyze` | one issue per root cause (step `T<turn>-S<n>`, span, node, what went wrong), categories, failed analysis calls |
 | `error_report.md` | `run`, `analyze` | categories by count, each with its issues |
 
+`failures.json` and `error_report.md` start with the experiment's accuracy: runs and cases that
+passed, and per evaluator the pass rate and mean score. `run` prints it too.
+
 A run fails when its task errored, an evaluator errored, or any evaluator scored below 1.
 A score of `None` ("not checked") is not a failure.
 
@@ -99,6 +103,10 @@ unchanged content reuses the existing snapshot.
 - `<snapshots>/<id>/snapshot.json`: files by kind with their git blob IDs, prompt versions, the
   branch and commit it was taken on, and `runs` (folder, suite, experiment ID).
 - The run's `manifest.json` has `snapshot_id`.
+- `scan` and `run` print the agent's components, read from the files without running them, and
+  a new snapshot saves them as `components`: each graph node with the state fields it reads and
+  writes, the state fields, `@tool` functions, pydantic schemas and prompts. Keys built at
+  runtime (such as `f"{name}_result"`) and state handled in other files don't show.
 
 ```
 python -m evalkit diff a1b2c3d4e5f6 d4e5f6a1b2c3   # file and prompt changes between two versions

@@ -12,8 +12,17 @@ the same content always gives the same ID and unrelated commits give none. The f
 by git as a commit under refs/evalkit/<id>, outside every branch; the index, branches and history
 are not touched. snapshot.json, in [tool.evalkit] snapshots, holds the files by kind, the prompt
 versions, the branch and commit the snapshot was taken on, and the runs that used it.
+
+components() reads the agent's structure from the files without running them: the nodes added
+in the graph file ([tool.evalkit] graph) with the state fields each reads and writes, the
+fields of the state class given to StateGraph, functions decorated with @tool, and pydantic
+BaseModel classes. A node's reads are state["x"] and state.get("x") in its function and in
+same-file functions it passes the state to; its writes are the keys of the dicts its own
+return statements return. A node that hands the state to code in another file shows only what
+it touches itself.
 """
 
+import ast
 import difflib
 import hashlib
 import json
@@ -55,6 +64,118 @@ def current_prompts(settings: dict) -> dict:
     return suite["setup"](settings).get("prompts", {}) if "setup" in suite else {}
 
 
+def state_access(function: ast.FunctionDef, functions: dict, seen: set,
+                 position: int = 0) -> tuple[set, set]:
+    seen = seen | {function.name}
+    if len(function.args.args) <= position:
+        return set(), set()
+    state = function.args.args[position].arg
+    reads, helper_writes, assigned, item_keys, returns = set(), {}, {}, {}, []
+    for node in ast.walk(function):
+        if (isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name)
+                and node.value.id == state and isinstance(node.slice, ast.Constant)):
+            reads.add(node.slice.value)
+        elif isinstance(node, ast.Call):
+            if (isinstance(node.func, ast.Attribute) and node.func.attr == "get"
+                    and isinstance(node.func.value, ast.Name) and node.func.value.id == state
+                    and node.args and isinstance(node.args[0], ast.Constant)):
+                reads.add(node.args[0].value)
+            name = node.func.id if isinstance(node.func, ast.Name) else None
+            passed = [index for index, arg in enumerate(node.args)
+                      if isinstance(arg, ast.Name) and arg.id == state]
+            if name in functions and name not in seen and passed:
+                inner_reads, inner_writes = state_access(functions[name], functions, seen,
+                                                         passed[0])
+                reads |= inner_reads
+                helper_writes[id(node)] = inner_writes
+        elif isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name):
+                    assigned.setdefault(target.id, []).append(node.value)
+                elif (isinstance(target, ast.Subscript) and isinstance(target.value, ast.Name)
+                      and isinstance(target.slice, ast.Constant)):
+                    item_keys.setdefault(target.value.id, set()).add(target.slice.value)
+        elif isinstance(node, ast.Return) and node.value is not None:
+            returns.append(node.value)
+
+    def keys(expression, names=frozenset()) -> set:
+        if isinstance(expression, ast.Dict):
+            found = {key.value for key in expression.keys
+                     if isinstance(key, ast.Constant) and isinstance(key.value, str)}
+            for key, value in zip(expression.keys, expression.values):
+                if key is None:
+                    found |= keys(value, names)
+            return found
+        if isinstance(expression, ast.Name) and expression.id not in names:
+            inner = names | {expression.id}
+            return item_keys.get(expression.id, set()).union(
+                *(keys(value, inner) for value in assigned.get(expression.id, [])))
+        return helper_writes.get(id(expression), set())
+
+    writes = set().union(*(keys(value) for value in returns))
+    return reads, {key for key in writes if isinstance(key, str)}
+
+
+def components(project: dict, prompts: dict) -> dict:
+    trees = {path: ast.parse(Path(path).read_text(encoding="utf-8"))
+             for paths in agent_files(project).values() for path in paths
+             if path.endswith(".py")}
+    classes = {node.name: node for tree in trees.values() for node in ast.walk(tree)
+               if isinstance(node, ast.ClassDef)}
+    tools, schemas = [], []
+    for tree in trees.values():
+        for node in ast.walk(tree):
+            if isinstance(node, ast.FunctionDef):
+                for decorator in node.decorator_list:
+                    call = decorator if isinstance(decorator, ast.Call) else None
+                    target = call.func if call else decorator
+                    if isinstance(target, ast.Name) and target.id == "tool":
+                        named = call and call.args and isinstance(call.args[0], ast.Constant)
+                        tools.append(call.args[0].value if named else node.name)
+            elif isinstance(node, ast.ClassDef) and any(
+                    ast.unparse(base) == "BaseModel" for base in node.bases):
+                schemas.append(node.name)
+
+    def fields(name: str) -> list[str]:
+        if name not in classes:
+            return [f"<{name}: not in the agent files>"]
+        inherited = [field for base in classes[name].bases for field in fields(ast.unparse(base))]
+        return inherited + [node.target.id for node in classes[name].body
+                            if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name)]
+
+    nodes, state = {}, []
+    graph = project.get("graph")
+    if graph and graph in trees:
+        functions = {node.name: node for node in ast.walk(trees[graph])
+                     if isinstance(node, ast.FunctionDef)}
+        for node in ast.walk(trees[graph]):
+            if not isinstance(node, ast.Call):
+                continue
+            name = node.func.attr if isinstance(node.func, ast.Attribute) else getattr(
+                node.func, "id", None)
+            if name == "StateGraph" and node.args:
+                state = fields(ast.unparse(node.args[0]))
+            elif (name == "add_node" and len(node.args) == 2
+                  and isinstance(node.args[0], ast.Constant)):
+                function = functions.get(ast.unparse(node.args[1]))
+                reads, writes = state_access(function, functions, set()) if function else (
+                    set(), set())
+                nodes[node.args[0].value] = {"function": ast.unparse(node.args[1]),
+                                             "reads": sorted(reads), "writes": sorted(writes)}
+    return {"nodes": nodes, "state": state, "tools": sorted(set(tools)),
+            "schemas": sorted(set(schemas)), "prompts": prompts}
+
+
+def describe(identifier: str, new: bool, parts: dict) -> str:
+    lines = [f"snapshot {identifier} ({'new' if new else 'unchanged'})"]
+    for name, node in parts["nodes"].items():
+        lines.append(f"  node {name}: reads {', '.join(node['reads']) or '-'}"
+                     f" | writes {', '.join(node['writes']) or '-'}")
+    for kind in ("state", "tools", "schemas", "prompts"):
+        lines.append(f"  {kind} ({len(parts[kind])}): {', '.join(parts[kind])}")
+    return "\n".join(lines)
+
+
 def snapshot_path(identifier: str) -> Path:
     return Path(config()["snapshots"]) / identifier / "snapshot.json"
 
@@ -67,6 +188,8 @@ def scan(prompts: dict) -> str | None:
     tree = write_tree([path for paths in files.values() for path in paths])
     identifier = snapshot_id(tree, prompts)
     path = snapshot_path(identifier)
+    parts = components(project, prompts)
+    print(describe(identifier, not path.exists(), parts))
     if path.exists():
         return identifier
     commit = git("commit-tree", tree, "-m", f"evalkit snapshot {identifier}")
@@ -82,6 +205,7 @@ def scan(prompts: dict) -> str | None:
                 "head": git("rev-parse", "HEAD")},
         "files": {kind: {file: blobs[file] for file in paths} for kind, paths in files.items()},
         "prompts": prompts,
+        "components": parts,
         "runs": [],
     }, ensure_ascii=False, indent=2), encoding="utf-8")
     return identifier
