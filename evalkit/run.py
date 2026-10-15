@@ -1,0 +1,176 @@
+"""Run one suite as a Phoenix experiment and save what was run and what happened.
+
+A project lists its suites in a module named by [tool.evalkit] suites in pyproject.toml:
+
+    SUITES = {
+        "regression": {
+            "dataset": "path/to/cases.json",       # {"cases": [...]}
+            "task": task,                         # (input, metadata) -> output
+            "evaluators": [grader, ...],          # (input, output, expected) -> score
+            "examples": split,                    # optional: case -> (input, expected, metadata)
+            "setup": setup,                       # optional: (settings) -> metadata for the manifest
+            "timeout": 600,                       # optional, seconds per task
+        },
+    }
+
+Without "examples", a case's "input" and "expected" keys are its input and expected output and
+every other key is metadata. The run is saved to exp_results/<suite>-<name>/ as manifest.json
+and results.json. Before the experiment the agent is scanned (evalkit.scan): the manifest's
+snapshot_id names the agent version that ran, and the snapshot lists the run.
+"""
+
+import hashlib
+import importlib
+import json
+import tomllib
+from datetime import datetime
+from pathlib import Path
+
+from phoenix.client import Client
+
+
+def config() -> dict:
+    document = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))
+    return document.get("tool", {}).get("evalkit", {})
+
+
+def load_suites(settings: dict) -> dict:
+    return importlib.import_module(settings["suites"]).SUITES
+
+
+def default_split(case: dict) -> tuple[dict, dict, dict]:
+    metadata = {key: value for key, value in case.items() if key not in ("input", "expected")}
+    return {"input": case["input"]}, case["expected"], metadata
+
+
+def phoenix_dataset(client: Client, prefix: str, suite_name: str, suite: dict):
+    path = Path(suite["dataset"])
+    text = path.read_text(encoding="utf-8")
+    name = f"{prefix}-{suite_name}-{hashlib.sha256(text.encode()).hexdigest()[:8]}"
+    try:
+        return client.datasets.get_dataset(dataset=name)
+    except ValueError:
+        split = suite.get("examples", default_split)
+        inputs, outputs, metadata = zip(*(split(case) for case in json.loads(text)["cases"]))
+        return client.datasets.create_dataset(
+            name=name, inputs=list(inputs), outputs=list(outputs), metadata=list(metadata),
+            dataset_description=f"{suite_name} cases from {path.as_posix()}")
+
+
+def default_name(settings: dict, repetitions: int, now: datetime) -> str:
+    changed = "_".join(f"{key}-{value}" for key, value in settings.items()) or "default"
+    return f"{changed}-r{repetitions}-{now:%m%d-%H%M}"
+
+
+def results(dataset, experiment) -> list[dict]:
+    examples = {example["id"]: example for example in dataset.examples}
+    order = {example_id: position for position, example_id in enumerate(examples)}
+    evaluations = {}
+    for evaluation in experiment["evaluation_runs"]:
+        result = evaluation.result or {}
+        evaluations.setdefault(evaluation.experiment_run_id, []).append({
+            "name": evaluation.name,
+            "score": result.get("score"),
+            "label": result.get("label"),
+            "explanation": result.get("explanation"),
+            "metadata": result.get("metadata"),
+            "error": evaluation.error,
+        })
+    rows = []
+    for run in experiment["task_runs"]:
+        example = examples[run["dataset_example_id"]]
+        rows.append({
+            "example_id": example["id"],
+            "metadata": example["metadata"],
+            "repetition": run["repetition_number"],
+            "input": example["input"],
+            "expected": example["output"],
+            "output": run.get("output"),
+            "error": run.get("error"),
+            "trace_id": run.get("trace_id"),
+            "evaluations": evaluations.get(run["id"], []),
+        })
+    return sorted(rows, key=lambda row: (order[row["example_id"]], row["repetition"]))
+
+
+def run(suite_name: str, *, repetitions: int = 1, name: str | None = None, dry_run: int = 0,
+        settings: dict | None = None) -> Path:
+    project = config()
+    suite = load_suites(project)[suite_name]
+    settings = settings or {}
+    if settings and "setup" not in suite:
+        raise ValueError(f"suite {suite_name!r} has no setup to receive {settings}")
+    metadata = suite["setup"](settings) if "setup" in suite else {}
+    from evalkit.scan import link, scan
+    snapshot = scan(metadata.get("prompts", {}))
+    now = datetime.now()
+    name = name or default_name(settings, repetitions, now)
+    client = Client()
+    dataset = phoenix_dataset(client, project["prefix"], suite_name, suite)
+    experiment = client.experiments.run_experiment(
+        dataset=dataset, task=suite["task"], evaluators=suite["evaluators"],
+        experiment_name=name, experiment_metadata=metadata, repetitions=repetitions,
+        timeout=suite.get("timeout", 600), dry_run=dry_run)
+    recorded = not dry_run
+    manifest = {
+        "experiment_id": experiment["experiment_id"] if recorded else None,
+        "url": client.experiments.get_experiment_url(
+            experiment["dataset_id"], experiment["experiment_id"]) if recorded else None,
+        "suite": suite_name,
+        "name": name,
+        "created_at": now.isoformat(timespec="seconds"),
+        "dataset": {"file": Path(suite["dataset"]).as_posix(), "phoenix_name": dataset.name,
+                    "id": experiment["dataset_id"], "version_id": experiment["dataset_version_id"]},
+        "project": experiment["project_name"],
+        "repetitions": repetitions,
+        "dry_run": dry_run,
+        "evaluators": [evaluator.__name__ for evaluator in suite["evaluators"]],
+        "settings": settings,
+        "metadata": metadata,
+        "snapshot_id": snapshot,
+    }
+    folder = Path("exp_results") / (f"{suite_name}-{name}" if recorded
+                                    else f"{suite_name}-dryrun-{now:%m%d-%H%M}")
+    save(folder, manifest, results(dataset, experiment))
+    if snapshot:
+        link(snapshot, folder, manifest)
+    if recorded:
+        print(f"experiment: {manifest['url']}")
+    return folder
+
+
+def fetch(experiment_id: str) -> Path:
+    """Save an experiment already in Phoenix as a run folder, without running anything."""
+    project = config()
+    client = Client()
+    info = client.experiments.get(experiment_id=experiment_id)
+    experiment = client.experiments.get_experiment(experiment_id=experiment_id)
+    dataset = client.datasets.get_dataset(dataset=info["dataset_id"],
+                                          version_id=info["dataset_version_id"])
+    suite_name = dataset.name.removeprefix(f"{project['prefix']}-").rpartition("-")[0]
+    manifest = {
+        "experiment_id": experiment_id,
+        "url": client.experiments.get_experiment_url(info["dataset_id"], experiment_id),
+        "suite": suite_name,
+        "name": info["name"],
+        "created_at": info["created_at"],
+        "dataset": {"file": None, "phoenix_name": dataset.name, "id": info["dataset_id"],
+                    "version_id": info["dataset_version_id"]},
+        "project": info["project_name"],
+        "repetitions": info["repetitions"],
+        "dry_run": 0,
+        "evaluators": sorted({evaluation.name for evaluation in experiment["evaluation_runs"]}),
+        "settings": {},
+        "metadata": info["metadata"],
+        "snapshot_id": None,
+    }
+    folder = Path("exp_results") / f"{suite_name}-{info['name']}"
+    save(folder, manifest, results(dataset, experiment))
+    return folder
+
+
+def save(folder: Path, manifest: dict, rows: list[dict]):
+    folder.mkdir(parents=True, exist_ok=True)
+    for filename, content in (("manifest.json", manifest), ("results.json", rows)):
+        (folder / filename).write_text(json.dumps(content, ensure_ascii=False, indent=2,
+                                                  default=str), encoding="utf-8")

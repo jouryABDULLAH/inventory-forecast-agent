@@ -38,6 +38,19 @@ dev = [
     "ruff>=0.11,<1",
 ]
 
+[tool.evalkit]
+suites = "agent_evals.suites"
+default = "regression"
+prefix = "inventory"
+model = "groq/minimaxai/minimax-m2.7"
+snapshots = "agent_evals/artifacts/snapshots"
+
+[tool.evalkit.agent]
+prompts = ["src/prompts/*.py"]
+nodes = ["src/graph.py", "src/state.py", "src/agents/*.py", "src/middlewares/*.py"]
+tools = ["src/tools/*.py", "src/domain/*.py"]
+schemas = ["src/schemas/*.py"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]

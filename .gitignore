@@ -50,3 +50,6 @@ infra/litellm/body.json
 agent_evals/reports/
 
 /plans
+
+# evalkit run outputs
+exp_results/
