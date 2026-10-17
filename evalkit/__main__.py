@@ -3,6 +3,7 @@
     python -m evalkit run [suite] [--reps N] [--name NAME] [--dry-run N] [--cases ID,...]
                           [--set KEY=VALUE ...]
     python -m evalkit fetch <experiment-id>
+    python -m evalkit grade <experiment-id or run folder> [--graders NAME,...]
     python -m evalkit failures <run folder>
     python -m evalkit analyze <run folder>
     python -m evalkit scan
@@ -17,7 +18,9 @@ A <snapshot> is a snapshot ID, "latest", "latest~N" (N before the newest) or an 
 run: the suite defaults to [tool.evalkit] default in pyproject.toml; each --set is passed to the
 suite's setup; --cases runs only those case IDs, recorded as their own Phoenix dataset. Failure
 extraction and error analysis follow the run. fetch: saves an experiment already in Phoenix as a
-run folder. failures: writes the folder's failing runs, with their spans, to failures.json.
+run folder. grade: runs the suite's current graders (or --graders) again on an experiment's
+stored outputs without running the agent, then failure extraction and error analysis; Phoenix
+replaces the old scores, so the folder keeps results.before-grade-<time>.json. failures: writes the folder's failing runs, with their spans, to failures.json.
 analyze: writes error_analysis.json and error_report.md from failures.json.
 
 scan: detects the agent from [tool.evalkit] entry and records its current version (run does
@@ -53,6 +56,10 @@ def main(argv=None):
     run_parser.add_argument("--set", action="append", default=[], metavar="KEY=VALUE")
     fetch_parser = commands.add_parser("fetch", help="Save an existing experiment as a run folder")
     fetch_parser.add_argument("experiment_id")
+    grade_parser = commands.add_parser("grade", help="Re-grade an experiment's stored outputs")
+    grade_parser.add_argument("reference", metavar="experiment-or-folder")
+    grade_parser.add_argument("--graders", metavar="NAME,...",
+                              help="Only these graders (default: all of the suite's graders)")
     failures_parser = commands.add_parser("failures", help="Write failures.json for a run folder")
     failures_parser.add_argument("folder", type=Path)
     analyze_parser = commands.add_parser("analyze", help="Write the error report for a run folder")
@@ -81,6 +88,14 @@ def main(argv=None):
     if args.command == "fetch":
         from evalkit.run import fetch
         print(f"results: {fetch(args.experiment_id)}")
+        return
+    if args.command == "grade":
+        from evalkit.run import grade
+        try:
+            folder = grade(args.reference, args.graders.split(",") if args.graders else None)
+        except ValueError as error:
+            sys.exit(str(error))
+        report(folder)
         return
     if args.command == "failures":
         from evalkit.failures import failures
@@ -182,6 +197,11 @@ def main(argv=None):
         sys.exit(f"Choose a suite: {', '.join(suites)}")
     folder = run(suite, repetitions=args.reps, name=args.name, dry_run=args.dry_run,
                  settings=settings, case_ids=args.cases.split(",") if args.cases else None)
+    report(folder)
+
+
+def report(folder: Path):
+    """Failure extraction, the accuracy summary and error analysis for a run folder."""
     print(f"results: {folder}")
     from evalkit.failures import failures
     failures_path = failures(folder)

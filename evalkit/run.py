@@ -182,10 +182,59 @@ def fetch(experiment_id: str) -> Path:
         "evaluators": sorted({evaluation.name for evaluation in experiment["evaluation_runs"]}),
         "settings": {},
         "metadata": info["metadata"],
-        "snapshot_id": None,
+        "snapshot_id": (info["metadata"] or {}).get("snapshot_id"),
     }
     folder = Path("exp_results") / f"{suite_name}-{info['name']}"
     save(folder, manifest, results(dataset, experiment))
+    return folder
+
+
+def run_folder(reference: str) -> Path:
+    """The run folder of a folder path or an experiment ID; an experiment with no folder yet is
+    fetched into one."""
+    if Path(reference).is_dir():
+        return Path(reference)
+    for manifest in Path("exp_results").glob("*/manifest.json"):
+        if json.loads(manifest.read_text(encoding="utf-8")).get("experiment_id") == reference:
+            return manifest.parent
+    return fetch(reference)
+
+
+def grade(reference: str, names: list[str] | None = None) -> Path:
+    """Run the suite's current graders (or the named ones) again on an experiment's stored
+    outputs, without running the task. Phoenix replaces each grader's earlier score, so the
+    folder's results.json is kept first as results.before-grade-<time>.json and the re-grade is
+    logged in manifest.json under "graded". Returns the refreshed run folder."""
+    folder = run_folder(reference)
+    manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+    if not manifest.get("experiment_id"):
+        raise ValueError(f"{folder.as_posix()} is a dry run: Phoenix has no stored outputs to grade")
+    suites = load_suites(config())
+    if manifest["suite"] not in suites:
+        raise ValueError(f"suite {manifest['suite']!r} is not in SUITES: {', '.join(suites)}")
+    evaluators = suites[manifest["suite"]]["evaluators"]
+    if names:
+        unknown = set(names) - {evaluator.__name__ for evaluator in evaluators}
+        if unknown:
+            raise ValueError(f"not graders of suite {manifest['suite']}: {sorted(unknown)}; it "
+                             f"has {', '.join(evaluator.__name__ for evaluator in evaluators)}")
+        evaluators = [evaluator for evaluator in evaluators if evaluator.__name__ in names]
+    now = datetime.now()
+    if (folder / "results.json").exists():
+        (folder / f"results.before-grade-{now:%Y%m%d-%H%M%S}.json").write_bytes(
+            (folder / "results.json").read_bytes())
+    client = Client()
+    experiment = client.experiments.get_experiment(experiment_id=manifest["experiment_id"])
+    client.experiments.evaluate_experiment(experiment=experiment, evaluators=evaluators,
+                                           print_summary=False)
+    info = client.experiments.get(experiment_id=manifest["experiment_id"])
+    dataset = client.datasets.get_dataset(dataset=info["dataset_id"],
+                                          version_id=info["dataset_version_id"])
+    manifest["graded"] = [*manifest.get("graded", []),
+                          {"at": now.isoformat(timespec="seconds"),
+                           "evaluators": [evaluator.__name__ for evaluator in evaluators]}]
+    save(folder, manifest, results(
+        dataset, client.experiments.get_experiment(experiment_id=manifest["experiment_id"])))
     return folder
 
 

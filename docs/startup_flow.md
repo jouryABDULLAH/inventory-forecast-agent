@@ -54,7 +54,9 @@ plus `[tool.evalkit]` in `pyproject.toml`: `suites`, `prefix`, `entry`, `snapsho
 
 Done: `run` turns on tracing to Phoenix for every installed framework instrumentor
 (LangChain, OpenAI, Anthropic, LlamaIndex…). A project that sets up its own tracing sets
-`tracing = false` in `[tool.evalkit]`, so spans aren't recorded twice.
+`tracing = false` in `[tool.evalkit]`, so spans aren't recorded twice. Phoenix is the only supported trace
+backend: error analysis reads the spans from Phoenix, so traces sent only to another backend
+(LangSmith, Langfuse…) leave it nothing to read.
 
 ## Step 6 – Run
 

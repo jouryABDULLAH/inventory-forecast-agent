@@ -6,6 +6,7 @@ owns its datasets, tasks and graders; evalkit only knows Phoenix.
 ```
 python -m evalkit run [suite] [--reps N] [--name NAME] [--dry-run N] [--cases ID,...] [--set KEY=VALUE ...]
 python -m evalkit fetch <experiment-id>
+python -m evalkit grade <experiment-id or run folder> [--graders NAME,...]
 python -m evalkit failures <run folder>
 python -m evalkit analyze <run folder>
 python -m evalkit scan
@@ -77,7 +78,9 @@ plus `[tool.evalkit]` in `pyproject.toml`: `suites`, `prefix`, `entry`, `snapsho
 
 Done: `run` turns on tracing to Phoenix for every installed framework instrumentor
 (LangChain, OpenAI, Anthropic, LlamaIndex…). A project that sets up its own tracing sets
-`tracing = false` in `[tool.evalkit]`, so spans aren't recorded twice.
+`tracing = false` in `[tool.evalkit]`, so spans aren't recorded twice. Phoenix is the only supported trace
+backend: error analysis reads the spans from Phoenix, so traces sent only to another backend
+(LangSmith, Langfuse…) leave it nothing to read.
 
 ### Step 6 – Run
 
@@ -166,6 +169,20 @@ passed, and per evaluator the pass rate and mean score. `run` prints it too.
 
 A run fails when its task errored, an evaluator errored, or any evaluator scored below 1.
 A score of `None` ("not checked") is not a failure.
+
+## Re-grading: `grade`
+
+`grade` runs the suite's current graders (or only `--graders`) again on an experiment's stored
+outputs: the agent doesn't run, so only LLM-judge graders cost anything. Use it after fixing or
+adding a grader. Failure extraction and error analysis follow, as after `run`.
+
+- Give a run folder or an experiment ID; an experiment with no folder yet is fetched into one.
+- Phoenix replaces a grader's earlier score with the new one, so the folder's `results.json` is
+  kept first as `results.before-grade-<time>.json`, and `manifest.json` logs each re-grade under
+  `graded` (when, which graders).
+- A dry run can't be re-graded: Phoenix stores nothing for it.
+- To grade responses you already have (from traces) without an experiment, use `run` with a task
+  that returns the stored response: that makes a new experiment.
 
 ## Error analysis
 
