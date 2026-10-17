@@ -75,6 +75,15 @@ task = "agent_evals.task:conversation_task"
 graders = ["agent_evals.graders:answer_correct", "tools_called"]
 timeout = 3600
 
+# Replays stored responses: two trace cases and one exported from logs.
+[tool.evalkit.suites.replay_check]
+task = "replay"
+graders = ["agent_evals.graders:answer_correct", "tools_called"]
+
+[tool.evalkit.suites.replay_session]
+task = "replay"
+graders = ["agent_evals.graders:answer_correct", "tools_called"]
+
 [tool.evalkit.prompts]
 email = "src.prompts.email_prompt:EMAILING_PROMPT"
 

@@ -68,7 +68,9 @@ def load_suites(project: dict) -> dict:
         graders = [resolve(name) for name in names or DEFAULT_GRADERS]
         suite = {
             "dataset": path.as_posix(),
-            "task": resolve(settings.get("task", f"{module}.task:task")),
+            "task": resolve("evalkit.replay:task" if settings.get("task") == "replay"
+                            else settings.get("task", f"{module}.task:task")),
+            "replay": settings.get("task") == "replay",
             "evaluators": [per_turn(grader) if multi_turn else grader for grader in graders]
             + [resolve(name) for name in settings.get("conversation_graders", [])],
             "timeout": settings.get("timeout", 600),
@@ -206,6 +208,7 @@ def run(suite_name: str, *, repetitions: int = 1, name: str | None = None, dry_r
         "settings": settings,
         "metadata": metadata,
         "snapshot_id": snapshot,
+        "replay": suite["replay"],
     }
     folder = Path("exp_results") / (f"{suite_name}-{name}" if recorded
                                     else f"{suite_name}-dryrun-{now:%m%d-%H%M}")

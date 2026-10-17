@@ -49,6 +49,20 @@ def spans_by_trace(client: Client, project: str, trace_ids: list[str]) -> dict[s
     return spans
 
 
+def replayed_spans(failing: list[dict]) -> dict[str, list]:
+    """For a replay run: each failing row's spans are its original traces' (the case's trace_id,
+    or trace_ids for a session), keyed by the row's own trace id."""
+    from evalkit.cases import project_name
+    client, spans = Client(), {}
+    for row in failing:
+        metadata = row["metadata"] or {}
+        trace_ids = metadata.get("trace_ids") or (
+            [metadata["trace_id"]] if metadata.get("trace_id") else [])
+        found = spans_by_trace(client, project_name(metadata.get("project")), trace_ids)
+        spans[row["trace_id"]] = [span for trace_id in trace_ids for span in found.get(trace_id, [])]
+    return spans
+
+
 def replace_repeated(spans: list[dict], references: dict, ids: dict):
     for span in spans:
         attributes = span.get("attributes") or {}
@@ -105,9 +119,12 @@ def failures(folder: Path) -> Path:
     failing = [{**row, "reasons": found} for row in rows if (found := reasons(row))]
     runs_per_case = Counter(row["example_id"] for row in rows)
     failed_per_case = Counter(row["example_id"] for row in failing)
-    trace_ids = sorted({row["trace_id"] for row in failing if row["trace_id"]})
-    spans = (spans_by_trace(Client(), manifest["project"], trace_ids)
-             if manifest.get("project") and trace_ids else {})
+    if manifest.get("replay"):
+        spans = replayed_spans(failing)
+    else:
+        trace_ids = sorted({row["trace_id"] for row in failing if row["trace_id"]})
+        spans = (spans_by_trace(Client(), manifest["project"], trace_ids)
+                 if manifest.get("project") and trace_ids else {})
     references, ids = {}, {}
     for row in failing:
         row["consistency"] = ("consistent" if failed_per_case[row["example_id"]]

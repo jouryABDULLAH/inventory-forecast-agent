@@ -201,6 +201,24 @@ python -m evalkit add-case --failures exp_results/capability-x --suite regressio
 - Cases from traces only have `expected.answer` (and `tools`), so give their suite graders that
   read only those, e.g. `graders = ["correctness", "tools_called"]`.
 
+## Replaying stored responses: `task = "replay"`
+
+Grade responses the agent already gave, without running it:
+
+```toml
+[tool.evalkit.suites.production_review]
+task = "replay"
+graders = ["correctness", "tools_called"]
+```
+
+- A case's response is its own `"output"` (e.g. exported from logs:
+  `{"id": …, "input": …, "expected": …, "output": {"answer": "…"}}`); else its Phoenix trace
+  (`trace_id` and `project`, as `add-case` writes them), read like `add-case` reads it; a session
+  case (`trace_ids`) gets one output per turn.
+- Error analysis reads the **original** traces' spans for a replay run (the run's manifest says
+  `"replay": true`), not the replay's own trace. A case with only a stored output has no trace,
+  so its analysis has just the output and the grader reasons.
+
 ## Built-in graders: `evalkit.graders`
 
 ```toml
