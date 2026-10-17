@@ -48,6 +48,13 @@ def test_language_resolution_can_separate_email_language():
     assert result == {"response_language": "Arabic", "email_language": "French"}
 
 
+def test_arabic_explicit_english_request_overrides_detected_language():
+    result = translator(response_language="Arabic", email_language="English").resolve(
+        "ابعث ملخص مبيعات القصيم بالانجليزي على jours-222@outlook.com"
+    )
+    assert result == {"response_language": "English", "email_language": "English"}
+
+
 def request():
     return ToolCallRequest(
         tool_call={"name": "send_email", "id": "email-1", "type": "tool_call", "args": {
