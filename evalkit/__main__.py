@@ -38,7 +38,7 @@ import json
 import sys
 from pathlib import Path
 
-from dotenv import load_dotenv
+from dotenv import find_dotenv, load_dotenv
 
 
 def main(argv=None):
@@ -83,7 +83,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     sys.stdout.reconfigure(encoding="utf-8")
     sys.stderr.reconfigure(encoding="utf-8")
-    load_dotenv()
+    load_dotenv(find_dotenv(usecwd=True))
 
     if args.command == "fetch":
         from evalkit.run import fetch
