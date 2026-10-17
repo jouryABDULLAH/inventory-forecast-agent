@@ -23,7 +23,7 @@ of an experiment that ran on it.
 
 ## Getting started
 
-What a first-time user does. Steps marked 🔜 are what list items 1 and 3 would remove.
+What a first-time user does. Steps marked 🔜 are what list item 3 would remove; ✅ is already done by evalkit.
 
 ### Step 1 – Write your cases (one JSON file per suite)
 
@@ -73,9 +73,11 @@ SUITES = {"regression": {"dataset": "cases.json", "task": task, "evaluators": [a
 
 plus `[tool.evalkit]` in `pyproject.toml`: `suites`, `prefix`, `entry`, `snapshots`.
 
-### Step 5 – Turn on tracing 🔜 *(item 1: evalkit does it)*
+### Step 5 – Turn on tracing ✅ *(evalkit does it)*
 
-Today you write a `setup()` that sends your agent's traces to Phoenix.
+Done: `run` turns on tracing to Phoenix for every installed framework instrumentor
+(LangChain, OpenAI, Anthropic, LlamaIndex…). A project that sets up its own tracing sets
+`tracing = false` in `[tool.evalkit]`, so spans aren't recorded twice.
 
 ### Step 6 – Run
 
@@ -86,7 +88,7 @@ python -m evalkit run regression
 That gives you results, failures, an error report and a versioned snapshot.
 
 So **what you must think about is only steps 1–3**: what goes in, what you expect, and how to
-judge it. Steps 4–5 are wiring that the list removes.
+judge it. Step 4 is wiring that the list removes; step 5 evalkit already does.
 
 The same steps are in `docs/startup_flow.md`.
 
@@ -100,6 +102,7 @@ prefix = "inventory"            # Phoenix dataset names: <prefix>-<suite>-<conte
 model = "groq/minimaxai/minimax-m2.7"  # error analysis model, via LITELLM_BASE_URL/LITELLM_API_KEY
 snapshots = "agent_evals/artifacts/snapshots"  # where snapshot.json files go
 commit_snapshots = false        # true: commit snapshots to share them (default: kept out of git)
+tracing = true                  # false: the project sends its own traces to Phoenix
 entry = "src/graph.py"          # required: the file the agent starts from
 
 # optional overrides
@@ -132,8 +135,9 @@ SUITES = {
 - Cases follow the schema in Getting started: `input` and `expected` (JSON objects) go to Phoenix
   as they are, and every other key (`id` included) is metadata. A case that breaks it stops the
   run with its `id`. `examples` is only for cases kept in another format.
-- `setup` runs before the experiment and receives the `--set` values. Use it to start tracing
-  and apply project options; what it returns is saved in `manifest.json`.
+- `setup` runs before the experiment and receives the `--set` values. Use it to apply project
+  options; what it returns is saved in `manifest.json`. Tracing is started by evalkit (see
+  `tracing`).
 
 ## Multi-turn grading: `evalkit.per_turn.per_turn(grader, pass_name=None)`
 

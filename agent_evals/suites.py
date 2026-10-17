@@ -11,7 +11,6 @@ from agent_evals.graders import (
     tools_called)
 from agent_evals.task import run_analysis, run_conversation, run_in_context, run_task
 from evalkit.per_turn import per_turn
-from src.tracing import setup_tracing
 
 DATASETS = "agent_evals/datasets"
 AGENT_SPEC = "agent_evals/agent_spec.md"
@@ -23,7 +22,6 @@ def setup(settings):
     if settings:
         raise ValueError(f"no --set options in this project: {settings}")
     os.environ["PROMPT_SOURCE"] = "file"
-    setup_tracing()
     return {"prompt_source": "file"}
 
 

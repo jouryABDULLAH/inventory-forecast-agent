@@ -1,6 +1,6 @@
 # evalkit: first-time setup
 
-What a first-time user does. Steps marked 🔜 are what list items 1 and 3 would remove.
+What a first-time user does. Steps marked 🔜 are what list item 3 would remove; ✅ is already done by evalkit.
 
 ## Step 1 – Write your cases (one JSON file per suite)
 
@@ -50,9 +50,11 @@ SUITES = {"regression": {"dataset": "cases.json", "task": task, "evaluators": [a
 
 plus `[tool.evalkit]` in `pyproject.toml`: `suites`, `prefix`, `entry`, `snapshots`.
 
-## Step 5 – Turn on tracing 🔜 *(item 1: evalkit does it)*
+## Step 5 – Turn on tracing ✅ *(evalkit does it)*
 
-Today you write a `setup()` that sends your agent's traces to Phoenix.
+Done: `run` turns on tracing to Phoenix for every installed framework instrumentor
+(LangChain, OpenAI, Anthropic, LlamaIndex…). A project that sets up its own tracing sets
+`tracing = false` in `[tool.evalkit]`, so spans aren't recorded twice.
 
 ## Step 6 – Run
 
@@ -63,4 +65,4 @@ python -m evalkit run regression
 That gives you results, failures, an error report and a versioned snapshot.
 
 So **what you must think about is only steps 1–3**: what goes in, what you expect, and how to
-judge it. Steps 4–5 are wiring that the list removes.
+judge it. Step 4 is wiring that the list removes; step 5 evalkit already does.

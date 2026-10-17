@@ -26,6 +26,7 @@ dependencies = [
     "arize-phoenix-client>=3.5,<4",
     "openevals>=0.2,<0.3",
     "tabulate>=0.10.0",
+    "arize-phoenix-otel>=0.10,<1",
 ]
 
 [project.optional-dependencies]

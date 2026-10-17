@@ -116,6 +116,9 @@ def run(suite_name: str, *, repetitions: int = 1, name: str | None = None, dry_r
     settings = settings or {}
     if settings and "setup" not in suite:
         raise ValueError(f"suite {suite_name!r} has no setup to receive {settings}")
+    if project.get("tracing", True):
+        from phoenix.otel import register
+        register(auto_instrument=True, verbose=False)
     metadata = suite["setup"](settings) if "setup" in suite else {}
     from evalkit.scan import link, scan
     snapshot = scan()
