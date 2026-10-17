@@ -4,9 +4,9 @@ import textwrap
 from pathlib import Path
 
 import pytest
+from evalkit.detect import deterministic, ensure_entry, secret, tracked_files, write_settings
 
 from evalkit import detect
-from evalkit.detect import deterministic, ensure_entry, secret, tracked_files, write_settings
 
 GRAPH = "from langgraph.graph import StateGraph\ngraph = StateGraph(dict).compile()\n"
 TASK = "def task(input):\n    return {}\n"

@@ -2,9 +2,9 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from evalkit.run import config
 
 from evalkit import doctor
-from evalkit.run import config
 
 DOCTOR = doctor.doctor  # the fixture below replaces it for init's tests
 
@@ -66,3 +66,17 @@ def test_checks_return_data_and_doctor_counts_every_failure(fresh, monkeypatch, 
     assert DOCTOR(interactive=False) is False
     out = capsys.readouterr().out
     assert "❌ GROQ_API_KEY isn't set" in out and "✅ Phoenix started (test)" in out
+
+
+def test_tracing_needs_the_instrumentor_of_each_framework_the_agent_calls(fresh, monkeypatch):
+    Path("agent.py").write_text("from langgraph.graph import StateGraph\n"
+                                "from openai import OpenAI\nfrom groq import BadRequestError\n",
+                                encoding="utf-8")
+    project = {"entry": "agent.py", "evals": "evals"}
+    installed = {"openinference.instrumentation.langchain"}
+    monkeypatch.setattr(doctor.importlib.util, "find_spec",
+                        lambda name: object() if name in installed else None)
+    name, ok, text = doctor.tracing(project)
+    assert not ok and text.endswith("pip install openinference-instrumentation-openai")
+    installed.add("openinference.instrumentation.openai")
+    assert doctor.tracing(project) == ("tracing", True, "tracing instrumented: langchain, openai")

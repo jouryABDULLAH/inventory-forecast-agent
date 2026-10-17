@@ -4,10 +4,10 @@ import sys
 from pathlib import Path
 
 import pytest
+from evalkit.ui import jobs
 from fastapi.testclient import TestClient
 
 from evalkit import cases
-from evalkit.ui import jobs
 
 EVALS = "uitest_evals"
 CASES = [{"id": "greet", "input": {"message": "hi"}, "expected": {"answer": "hello"}},

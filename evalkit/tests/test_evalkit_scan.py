@@ -4,7 +4,6 @@ import textwrap
 from pathlib import Path
 
 import pytest
-
 from evalkit.scan import agent, prompt_texts, renames, snapshots_in_git, splice, unstable
 
 

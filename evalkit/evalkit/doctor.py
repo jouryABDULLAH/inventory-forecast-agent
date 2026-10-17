@@ -10,11 +10,14 @@ it runs entry detection and doctor. Existing files and an existing [tool.evalkit
 doctor checks, and prints how to fix each problem: a git repository (snapshots live in git);
 GROQ_API_KEY set, valid, and [tool.evalkit] model available on Groq; Phoenix reachable (a local
 Phoenix that isn't running can be started with phoenix serve, after asking; Phoenix Cloud needs
-PHOENIX_API_KEY); entry set; <evals>/task.py importable; the datasets pass check. It reads .env
-and the environment and never writes them.
+PHOENIX_API_KEY); entry set; the OpenInference instrumentor installed for each LLM framework the
+agent's files import (run traces only those); <evals>/task.py importable; the datasets pass
+check. It reads .env and the environment and never writes them.
 """
 
+import ast
 import importlib
+import importlib.util
 import os
 import shutil
 import subprocess
@@ -28,6 +31,14 @@ from phoenix.client.utils.config import get_base_url, get_env_phoenix_api_key
 
 from evalkit import llm
 from evalkit.run import config
+
+# The OpenInference instrumentor (openinference-instrumentation-<name>) for each framework module
+# the agent can import; a prefix ending in "_" matches every module starting with it.
+INSTRUMENTORS = {"langchain_": "langchain", "langchain": "langchain", "langgraph": "langchain",
+                 "openai": "openai", "agents": "openai-agents", "anthropic": "anthropic",
+                 "groq": "groq", "mistralai": "mistralai", "google.genai": "google-genai",
+                 "litellm": "litellm", "llama_index": "llama-index", "crewai": "crewai",
+                 "dspy": "dspy", "smolagents": "smolagents", "haystack": "haystack"}
 
 TASK = '''"""The task: evalkit calls task(input) with a case's "input", then grades the result."""
 
@@ -118,6 +129,32 @@ def start_phoenix(url: str, interactive: bool, ask: bool = True) -> str:
     return f"❌ Phoenix was started but isn't answering yet; see {log.as_posix()}"
 
 
+def tracing(project: dict) -> tuple[str, bool, str]:
+    """Whether the OpenInference instrumentor of every LLM framework the agent's files import is
+    installed: run's tracing (phoenix.otel auto_instrument) only traces those that are."""
+    from evalkit.scan import agent_trees
+    imported = set()
+    for tree in agent_trees(project).values():
+        for node in ast.walk(tree) if tree else []:
+            if isinstance(node, ast.Import):
+                imported |= {alias.name for alias in node.names}
+            elif isinstance(node, ast.ImportFrom) and node.module and not node.level and any(
+                    not alias.name.endswith(("Error", "Exception")) for alias in node.names):
+                imported.add(node.module)  # importing only its errors makes no calls
+    needed = sorted({name for module in imported for prefix, name in INSTRUMENTORS.items()
+                     if module == prefix or module.startswith(prefix + ".")
+                     or prefix.endswith("_") and module.startswith(prefix)})
+    missing = [name for name in needed if importlib.util.find_spec(
+        f"openinference.instrumentation.{name.replace('-', '_')}") is None]
+    if missing:
+        return ("tracing", False, "run can't trace the agent's "
+                f"{', '.join(missing)} calls: pip install "
+                + " ".join(f"openinference-instrumentation-{name}" for name in missing))
+    if not needed:
+        return ("tracing", True, "tracing: no known LLM framework imported by the agent's files")
+    return ("tracing", True, f"tracing instrumented: {', '.join(needed)}")
+
+
 def checks() -> list[tuple[str, bool, str]]:
     """Each check as (name, passed, what it found or how to fix it); nothing is started or
     asked. The Phoenix check is named "phoenix-local" when a local Phoenix isn't running (doctor
@@ -165,6 +202,8 @@ def checks() -> list[tuple[str, bool, str]]:
     entry = project.get("entry")
     found.append(("entry", True, f"entry {entry}") if entry and Path(entry).is_file()
                  else ("entry", False, "no entry file: run python -m evalkit detect"))
+    if entry and Path(entry).is_file() and project.get("tracing", True):
+        found.append(tracing(project))
 
     evals = project.get("evals", "evals")
     module = f"{Path(evals).as_posix().replace('/', '.')}.task"

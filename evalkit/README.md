@@ -52,11 +52,25 @@ python -m evalkit ui            # http://127.0.0.1:8765, this machine only
 Buttons run the same command as the terminal (`python -m evalkit ...`) in the background, one at
 a time, with its output shown live; steps that change files or Phoenix ask first.
 
+## Install
+
+evalkit is the package `agent-evalkit` (the folder `evalkit/`, with its own `pyproject.toml`; the
+import and the command are `evalkit`). Python 3.11+.
+
+```
+pip install path/to/evalkit          # or: uv add path/to/evalkit
+pip install -e path/to/evalkit       # editable: edits to evalkit apply without reinstalling
+```
+
+This repo installs it editable (`[tool.uv.sources]` in the root `pyproject.toml`). Tracing the
+agent also needs the OpenInference instrumentor of its framework, e.g.
+`openinference-instrumentation-langchain`; `doctor` names the ones missing.
+
 ## Getting started
 
 ```
 python -m evalkit init      # creates <evals>/task.py, datasets/example.json and [tool.evalkit]; finds the entry; runs doctor
-python -m evalkit doctor    # checks git, GROQ_API_KEY and the model, Phoenix (offers to start it), entry, task.py, datasets
+python -m evalkit doctor    # checks git, GROQ_API_KEY and the model, Phoenix (offers to start it), entry, tracing, task.py, datasets
 ```
 
 `init` never overwrites: existing files and an existing `[tool.evalkit]` stay as they are. `doctor`
