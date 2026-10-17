@@ -170,6 +170,10 @@ passed, and per evaluator the pass rate and mean score. `run` prints it too.
 A run fails when its task errored, an evaluator errored, or any evaluator scored below 1.
 A score of `None` ("not checked") is not a failure.
 
+Only the suite's current graders count. Scores an experiment still holds from graders the suite
+no longer has (renamed or removed) are left out of accuracy and failures, listed under
+`summary.not_in_suite`, and printed as "not counted".
+
 ## Re-grading: `grade`
 
 `grade` runs the suite's current graders (or only `--graders`) again on an experiment's stored

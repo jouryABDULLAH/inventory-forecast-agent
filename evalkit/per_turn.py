@@ -43,4 +43,5 @@ def per_turn(grader, pass_name: str | None = None):
                                  explanation=explanation, metadata=metadata)]
 
     evaluate.__name__ = evaluate.__qualname__ = name
+    evaluate.names = [name, pass_name]
     return evaluate

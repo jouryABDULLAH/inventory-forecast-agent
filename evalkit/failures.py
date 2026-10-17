@@ -4,7 +4,9 @@ A run (one case in one repetition) fails when its task errored, an evaluator err
 evaluator scored below 1. A score of None ("not checked") is not a failure. A failing case is
 "consistent" when every repetition failed and "flaky" when only some did. "metrics" holds the
 experiment's accuracy: the share of runs and of cases that passed, and per evaluator the mean
-score and the share of graded runs that scored 1.
+score and the share of graded runs that scored 1. Only the suite's current graders count: scores
+an experiment still holds from graders the suite no longer has (renamed or removed) are left out
+and listed under summary.not_in_suite.
 
 Values repeated across LLM calls (input messages, tool schemas and invocation parameters) are
 stored once under "references" and replaced in each span by "<ref:R1>", "<ref:R2>", ... An LLM
@@ -18,6 +20,8 @@ from collections import Counter
 from pathlib import Path
 
 from phoenix.client import Client
+
+from evalkit.run import config, load_suites
 
 REPEATED_KEYS = ("llm.input_messages.", "llm.tools.", "llm.invocation_parameters")
 MIN_REFERENCE_LENGTH = 200
@@ -89,6 +93,15 @@ def metrics(rows: list[dict], failed_per_case: Counter) -> dict:
 def failures(folder: Path) -> Path:
     manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
     rows = json.loads((folder / "results.json").read_text(encoding="utf-8"))
+    suite = load_suites(config()).get(manifest["suite"])
+    stored = {evaluation["name"] for row in rows for evaluation in row["evaluations"]}
+    if suite:
+        current = {name for evaluator in suite["evaluators"]
+                   for name in getattr(evaluator, "names", [evaluator.__name__])}
+        rows = [{**row, "evaluations": [evaluation for evaluation in row["evaluations"]
+                                        if evaluation["name"] in current]} for row in rows]
+    not_in_suite = sorted(stored - {evaluation["name"] for row in rows
+                                    for evaluation in row["evaluations"]})
     failing = [{**row, "reasons": found} for row in rows if (found := reasons(row))]
     runs_per_case = Counter(row["example_id"] for row in rows)
     failed_per_case = Counter(row["example_id"] for row in failing)
@@ -119,6 +132,7 @@ def failures(folder: Path) -> Path:
             "low_scores": Counter(reason["evaluator"] for row in failing
                                   for reason in row["reasons"] if reason["type"] == "low_score"),
             "spans_fetched": bool(spans),
+            "not_in_suite": not_in_suite,
         },
         "references": references,
         "failures": failing,

@@ -213,6 +213,9 @@ def report(folder: Path):
         if values["graded"]:
             print(f"  {name}: pass rate {values['pass_rate']:.0%}, "
                   f"mean {values['mean_score']:.2f}")
+    stale = json.loads(failures_path.read_text(encoding="utf-8"))["summary"]["not_in_suite"]
+    if stale:
+        print(f"  not counted (graders no longer in the suite): {', '.join(stale)}")
     from evalkit.analyze import analyze
     print(f"error report: {analyze(folder)}")
 
