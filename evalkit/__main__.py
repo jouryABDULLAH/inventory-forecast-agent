@@ -5,6 +5,7 @@
     python -m evalkit fetch <experiment-id>
     python -m evalkit grade <experiment-id or run folder> [--graders NAME,...]
     python -m evalkit check [suite ...]
+    python -m evalkit add-case [trace-id ...] --suite SUITE [--session ID] [--failures FOLDER]
     python -m evalkit failures <run folder>
     python -m evalkit analyze <run folder>
     python -m evalkit scan
@@ -57,6 +58,13 @@ def main(argv=None):
     run_parser.add_argument("--set", action="append", default=[], metavar="KEY=VALUE")
     fetch_parser = commands.add_parser("fetch", help="Save an existing experiment as a run folder")
     fetch_parser.add_argument("experiment_id")
+    add_parser = commands.add_parser("add-case", help="Add cases from traces or a run's failures")
+    add_parser.add_argument("trace_ids", nargs="*", metavar="trace-id")
+    add_parser.add_argument("--suite", required=True)
+    add_parser.add_argument("--session", help="One multi-turn case from a Phoenix session")
+    add_parser.add_argument("--failures", type=Path, metavar="FOLDER",
+                            help="The failing cases of a run folder")
+    add_parser.add_argument("--project", help="Phoenix project (default: PHOENIX_PROJECT_NAME)")
     check_parser = commands.add_parser("check", help="Check the suites' case files")
     check_parser.add_argument("suites", nargs="*", metavar="suite")
     grade_parser = commands.add_parser("grade", help="Re-grade an experiment's stored outputs")
@@ -91,6 +99,21 @@ def main(argv=None):
     if args.command == "fetch":
         from evalkit.run import fetch
         print(f"results: {fetch(args.experiment_id)}")
+        return
+    if args.command == "add-case":
+        from evalkit.cases import add_cases
+        if not (args.trace_ids or args.session or args.failures):
+            parser.error("add-case needs trace IDs, --session or --failures")
+        try:
+            path, added, skipped = add_cases(args.suite, args.trace_ids, args.session,
+                                             args.failures, args.project)
+        except ValueError as error:
+            sys.exit(str(error))
+        print(f"{path.as_posix()}: added {', '.join(case['id'] for case in added) or 'nothing'}"
+              + (f"; already there: {', '.join(skipped)}" if skipped else ""))
+        if any(case.get("needs_review") for case in added):
+            print("the new trace cases expect what the agent did: correct each one's expected, "
+                  "then remove its \"needs_review\"")
         return
     if args.command == "check":
         from evalkit.check import check, describe

@@ -8,6 +8,7 @@ python -m evalkit run [suite] [--reps N] [--name NAME] [--dry-run N] [--cases ID
 python -m evalkit fetch <experiment-id>
 python -m evalkit grade <experiment-id or run folder> [--graders NAME,...]
 python -m evalkit check [suite ...]
+python -m evalkit add-case [trace-id ...] --suite SUITE [--session ID] [--failures FOLDER] [--project NAME]
 python -m evalkit failures <run folder>
 python -m evalkit analyze <run folder>
 python -m evalkit scan
@@ -172,6 +173,33 @@ its case id; `run` does the same first and stops on an error, before anything re
   for `correctness`, no `expected.tools` for `tools_called`…).
 - For editors: point a case file at `evalkit/case.schema.json` (e.g. `"$schema": "…"` at the top
   of the file, or your editor's JSON schema setting) to get the same basic rules while typing.
+
+## Adding cases: `add-case`
+
+```
+python -m evalkit add-case 4f1c… 9a2b… --suite regression        # one case per trace
+python -m evalkit add-case --session sess-123 --suite chat        # one multi-turn case per session
+python -m evalkit add-case --failures exp_results/capability-x --suite regression   # a run's failing cases
+```
+
+- From a trace: `input.message` is the last user message in the root span's input (earlier
+  messages become `input.history`), `expected.answer` the last assistant message of its output,
+  `expected.tools` the tools its TOOL spans ran, in order. Common message shapes are read:
+  `[role, text]`, `{"role", "content"}`, `{"type", "content"}`, `{"type", "data": {"content"}}`,
+  plain text.
+- From a session (Phoenix `session.id`): the session's traces, oldest first, become one case with
+  `input.turns` and `expected.turns`.
+- These are drafts: `expected` is what the agent did, so the case gets `"needs_review": true`
+  (with the trace or session id and project). Correct `expected`, then remove the mark; `check`
+  warns about every case still marked.
+- `--failures` copies a run's failing cases as they are (input, expected, metadata), e.g. to
+  keep a capability failure as a regression case.
+- The cases go to `<evals>/datasets/<suite>.json` (made if missing); a case whose id is there is
+  skipped. Traces are read from `--project`, else `PHOENIX_PROJECT_NAME`, else `default`.
+- A project whose traces hold something else sets `[tool.evalkit] from_trace = "module:function"`:
+  it gets the root span and all the trace's spans and returns `{"input": ..., "expected": ...}`.
+- Cases from traces only have `expected.answer` (and `tools`), so give their suite graders that
+  read only those, e.g. `graders = ["correctness", "tools_called"]`.
 
 ## Built-in graders: `evalkit.graders`
 

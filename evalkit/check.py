@@ -94,8 +94,13 @@ def check(project: dict, names: list[str] | None = None) -> dict[str, dict]:
             report[name] = {"cases": 0, "errors": ['needs {"cases": [...]} with at least one case'],
                             "warnings": []}
             continue
+        review = sum(1 for case in cases if isinstance(case, dict) and case.get("needs_review"))
         report[name] = {"cases": len(cases), "errors": case_problems(cases),
-                        "warnings": grader_warnings(cases, suites[name]["evaluators"])}
+                        "warnings": grader_warnings(cases, suites[name]["evaluators"])
+                        + ([f"{review} case{'s' if review != 1 else ''} still need review "
+                            f"(\"needs_review\": true): expected is what the agent did, not what "
+                            f"it should do"]
+                           if review else [])}
     return report
 
 
@@ -104,7 +109,8 @@ def describe(report: dict[str, dict]) -> str:
     for name, result in report.items():
         count = len(result["errors"])
         state = f"{count} error{'s' if count > 1 else ''}" if count else "ok"
-        lines.append(f"{name}: {result['cases']} cases, {state}")
+        lines.append(f"{name}: {result['cases']} case{'s' if result['cases'] != 1 else ''}, "
+                     f"{state}")
         lines += [f"  error: {error}" for error in result["errors"]]
         lines += [f"  warning: {warning}" for warning in result["warnings"]]
     return "\n".join(lines)

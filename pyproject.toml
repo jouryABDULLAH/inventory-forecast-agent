@@ -66,6 +66,15 @@ conversation_graders = ["agent_evals.graders:knowledge_retained",
                         "agent_evals.graders:requests_completed"]
 timeout = 3600
 
+# Cases made from traces have only expected.answer (and tools when any ran).
+[tool.evalkit.suites.from_traces]
+graders = ["agent_evals.graders:answer_correct", "tools_called"]
+
+[tool.evalkit.suites.from_sessions]
+task = "agent_evals.task:conversation_task"
+graders = ["agent_evals.graders:answer_correct", "tools_called"]
+timeout = 3600
+
 [tool.evalkit.prompts]
 email = "src.prompts.email_prompt:EMAILING_PROMPT"
 
