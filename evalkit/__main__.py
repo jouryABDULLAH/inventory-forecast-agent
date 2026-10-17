@@ -8,7 +8,8 @@
     python -m evalkit add-case [trace-id ...] --suite SUITE [--session ID] [--failures FOLDER]
     python -m evalkit failures <run folder>
     python -m evalkit analyze <run folder>
-    python -m evalkit scan
+    python -m evalkit scan [--no-detect]
+    python -m evalkit detect [--accept 1|2]
     python -m evalkit history [--limit N]
     python -m evalkit diff <snapshot> [<snapshot>] [--files]
     python -m evalkit restore <snapshot> [--prompts]
@@ -75,7 +76,12 @@ def main(argv=None):
     failures_parser.add_argument("folder", type=Path)
     analyze_parser = commands.add_parser("analyze", help="Write the error report for a run folder")
     analyze_parser.add_argument("folder", type=Path)
-    commands.add_parser("scan", help="Record the current agent version")
+    scan_parser = commands.add_parser("scan", help="Record the current agent version")
+    scan_parser.add_argument("--no-detect", action="store_true",
+                             help="Skip entry detection even if the project's files changed")
+    detect_parser = commands.add_parser("detect", help="Find the entry file and excludes")
+    detect_parser.add_argument("--accept", type=int, choices=[1, 2],
+                               help="Pick suggestion 1 or 2 (with its excludes) without asking")
     history_parser = commands.add_parser("history", help="Show snapshots, runs and promotions")
     history_parser.add_argument("--limit", type=int, default=10)
     diff_parser = commands.add_parser("diff", help="Show changes between agent versions")
@@ -99,6 +105,14 @@ def main(argv=None):
     if args.command == "fetch":
         from evalkit.run import fetch
         print(f"results: {fetch(args.experiment_id)}")
+        return
+    if args.command == "detect":
+        from evalkit.detect import ensure_entry
+        from evalkit.run import config
+        try:
+            ensure_entry(config(), interactive=sys.stdin.isatty(), accept=args.accept, force=True)
+        except ValueError as error:
+            sys.exit(str(error))
         return
     if args.command == "add-case":
         from evalkit.cases import add_cases
@@ -144,7 +158,7 @@ def main(argv=None):
     if args.command == "scan":
         from evalkit.scan import scan
         try:
-            print(f"snapshot: {scan()}")
+            print(f"snapshot: {scan(detect=not args.no_detect)}")
         except ValueError as error:
             sys.exit(str(error))
         return
@@ -201,7 +215,8 @@ def main(argv=None):
             sys.exit(f"Phoenix is not reachable ({error}); start it and try again")
         print(f"pulled {args.tag}: {', '.join(versions)}; the previous state is snapshot {before}")
         sys.stdout.flush()
-        result = subprocess.run([sys.executable, "-m", "evalkit", "scan"], check=True,
+        result = subprocess.run([sys.executable, "-m", "evalkit", "scan", "--no-detect"],
+                                check=True,
                                 stdout=subprocess.PIPE, text=True, encoding="utf-8")
         print(result.stdout, end="")
         identifier = result.stdout.strip().splitlines()[-1].removeprefix("snapshot: ")
@@ -232,7 +247,8 @@ def main(argv=None):
         sys.exit(f"Choose a suite: {', '.join(suites)}")
     try:
         folder = run(suite, repetitions=args.reps, name=args.name, dry_run=args.dry_run,
-                     settings=settings, case_ids=args.cases.split(",") if args.cases else None)
+                     settings=settings, case_ids=args.cases.split(",") if args.cases else None,
+                     detect=True)
     except ValueError as error:
         sys.exit(str(error))
     report(folder)

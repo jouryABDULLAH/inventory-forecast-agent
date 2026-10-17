@@ -102,6 +102,9 @@ python -m evalkit run regression
 
 That gives you results, failures, an error report and a versioned snapshot.
 
+The first run also finds the agent's entry file (the file that builds it) and asks you to confirm
+it before writing `entry` to `[tool.evalkit]`; see "Entry detection" in the evalkit README.
+
 So **what you must think about is only steps 1–3**: what goes in, what you expect, and how to
 judge it. Steps 4 and 5 need nothing from you.
 
@@ -116,11 +119,12 @@ graders = ["correctness", "my_evals.graders:route_followed"]   # every suite's g
 setup = "my_evals.task:setup"   # optional: (settings) -> dict for the manifest, before each run
 default = "regression"          # suite used when none is given
 prefix = "inventory"            # Phoenix dataset names: <prefix>-<suite>-<content hash>
-model = "minimaxai/minimax-m2.7"       # Groq model for error analysis and the built-in judges (GROQ_API_KEY)
+model = "minimaxai/minimax-m2.7"       # Groq model for error analysis, entry detection and the built-in judges (GROQ_API_KEY; default openai/gpt-oss-120b)
 snapshots = "agent_evals/artifacts/snapshots"  # where snapshot.json files go
 commit_snapshots = false        # true: commit snapshots to share them (default: kept out of git)
 tracing = true                  # false: the project sends its own traces to Phoenix
-entry = "src/graph.py"          # required: the file the agent starts from
+entry = "src/graph.py"          # the file the agent starts from (entry detection suggests it)
+detect_with_llm = true          # false: entry detection without the LLM review
 
 # optional overrides
 roots = ["src"]                 # extra import roots (when code imports "prompts.x" for src/prompts/x.py)
@@ -131,6 +135,30 @@ ignore_prompts = ["system"]     # detected prompts to skip
 [tool.evalkit.prompts]          # add a prompt, or rename a detected one: name = "module:attribute"
 email = "src.prompts.email_prompt:EMAILING_PROMPT"
 ```
+
+## Entry detection: `detect`
+
+`entry` is the file the agent starts from; scan collects it and everything it imports. evalkit
+suggests it, and writes it to `[tool.evalkit]` once you pick it (with tomlkit, keeping your
+comments).
+
+- **When:** the first `scan` or `run`, and again whenever a file or folder is added, removed or
+  moved (content edits never trigger it). `python -m evalkit detect` runs it on demand.
+- **Deterministic pass:** the graph `langgraph.json` names (with several, the one importing the
+  others); else, following imports from `<evals>/task.py`, the nearest file that builds an agent
+  (`StateGraph`, `create_agent`, `create_react_agent`, `Agent`, `Crew`, `.compile()`…); with
+  no framework, the nearest file that uses a model client (`OpenAI()`, `ChatOpenAI`,
+  `init_chat_model`…); when `task.py` reaches none, any project file outside tests that builds
+  an agent.
+- **LLM review** (`model` on Groq, off with `detect_with_llm = false`): agrees or suggests another
+  entry, and suggests `exclude`s. Only excludes matching a file the entry brings in are shown, and
+  never the entry itself. It gets file names and the first 100 lines of candidate files; nothing
+  git ignores, no `.env` and no key or token file is sent.
+- **Answer:** `1`/`2` picks, `n` keeps the current entry; excludes get their own `[Y/n]`. With a
+  `src/` layout, `roots = ["src"]` is added with the entry. The answer is kept in
+  `<snapshots>/detection.json` until the structure changes again.
+- **No terminal** (CI, piped input): it prints the suggestion and keeps the current entry, or stops
+  with the lines to add when there is none. `detect --accept 1` picks without asking.
 
 ## Suites
 

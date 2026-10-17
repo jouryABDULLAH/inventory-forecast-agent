@@ -4,7 +4,7 @@
 
 correctness and hallucination are Phoenix's classic LLM judges (QA_PROMPT_TEMPLATE and
 HALLUCINATION_PROMPT_TEMPLATE, run with llm_classify), which read a plain-text label, so they
-work with any chat model. The judge is [tool.evalkit] model on Groq, with GROQ_API_KEY. The
+work with any chat model. The judge is [tool.evalkit] model on Groq (evalkit/llm.py). The
 question is input["message"] (else the whole input), the answer is
 output["answer"] (else the whole output).
 
@@ -18,24 +18,26 @@ A case without the expected key is "not checked" (no score). Each works with per
 """
 
 import json
-import os
 from functools import cache
 
 import pandas as pd
 from phoenix.client.resources.experiments.types import ExperimentEvaluation as EvaluationResult
-from phoenix.evals import (HALLUCINATION_PROMPT_RAILS_MAP, HALLUCINATION_PROMPT_TEMPLATE,
-                           QA_PROMPT_RAILS_MAP, QA_PROMPT_TEMPLATE, OpenAIModel, llm_classify)
+from phoenix.evals import (
+    HALLUCINATION_PROMPT_RAILS_MAP,
+    HALLUCINATION_PROMPT_TEMPLATE,
+    QA_PROMPT_RAILS_MAP,
+    QA_PROMPT_TEMPLATE,
+    OpenAIModel,
+    llm_classify,
+)
 
-from evalkit.run import config
+from evalkit import llm
 
 
 @cache
 def judge() -> OpenAIModel:
-    if not os.environ.get("GROQ_API_KEY"):
-        raise ValueError("the built-in judges run on Groq: set GROQ_API_KEY (e.g. in .env)")
-    return OpenAIModel(model=config()["model"],
-                       base_url="https://api.groq.com/openai/v1",
-                       api_key=os.environ["GROQ_API_KEY"])
+    return OpenAIModel(model=llm.model(), base_url="https://api.groq.com/openai/v1",
+                       api_key=llm.api_key("the built-in judges"))
 
 
 def text(value, key: str) -> str:

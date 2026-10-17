@@ -793,7 +793,12 @@ def renames(ordered: list[dict], project: dict, sources: dict, hashes: dict) -> 
     return warnings
 
 
-def scan(show: bool = True) -> str:
+def scan(show: bool = True, detect: bool = False) -> str:
+    """Record the current agent version. detect: first run entry detection when the project's
+    structure changed (evalkit/detect.py); only scan and run from the command line ask for it."""
+    if detect:
+        from evalkit.detect import ensure_entry
+        ensure_entry(config(), interactive=sys.stdin.isatty())
     project = config()
     found = agent(project)
     files = found["kinds"]

@@ -11,23 +11,18 @@ One more call groups all notes into categories, reusing the categories of the su
 earlier analysis (dry runs excluded) so counts can be compared between runs; issues it leaves out get one more call,
 and any still left are listed as "uncategorized".
 
-The model is [tool.evalkit] model in pyproject.toml, called through the gateway in
-Groq with GROQ_API_KEY.
+The model is [tool.evalkit] model on Groq (evalkit/llm.py), with GROQ_API_KEY.
 """
 
 import json
-import os
-import time
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from groq import APIStatusError, Groq, RateLimitError
-
+from evalkit import llm
 from evalkit.run import config, load_suites
 
 PARALLEL_CALLS = 2
-ATTEMPTS = 5
 
 NOTES_PROMPT = """You analyse a failing test case of an AI agent.
 You get the case (input, expected), every failing repetition (output, grader reasons) and the
@@ -74,22 +69,6 @@ GROUPING_SCHEMA = {
     "required": ["categories"],
     "additionalProperties": False,
 }
-
-
-def ask(client: Groq, model: str, prompt: str, content: dict, schema: dict) -> dict:
-    for attempt in range(ATTEMPTS):
-        try:
-            response = client.chat.completions.create(
-                model=model,
-                messages=[{"role": "system", "content": prompt},
-                          {"role": "user", "content": json.dumps(content, ensure_ascii=False)}],
-                response_format={"type": "json_schema", "json_schema": {
-                    "name": "result", "schema": schema, "strict": True}})
-            return json.loads(response.choices[0].message.content)
-        except APIStatusError as error:
-            if attempt == ATTEMPTS - 1:
-                raise
-            time.sleep(60 if isinstance(error, RateLimitError) else 5)
 
 
 def node_path(attributes: dict) -> str | None:
@@ -173,12 +152,10 @@ def analyze(folder: Path) -> Path:
     report = json.loads((folder / "failures.json").read_text(encoding="utf-8"))
     manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
     project = config()
-    model = project["model"]
     spec_path = load_suites(project).get(manifest["suite"], {}).get("agent_spec")
     agent_spec = Path(spec_path).read_text(encoding="utf-8") if spec_path else None
-    if report["failures"] and not os.environ.get("GROQ_API_KEY"):
-        raise ValueError("error analysis runs on Groq: set GROQ_API_KEY (e.g. in .env)")
-    client = Groq(api_key=os.environ["GROQ_API_KEY"]) if report["failures"] else None
+    if report["failures"]:
+        llm.api_key("error analysis")
     by_case = defaultdict(list)
     for run in report["failures"]:
         by_case[run["example_id"]].append(run)
@@ -189,7 +166,7 @@ def analyze(folder: Path) -> Path:
         steps = {step["step"]: step for step in content["trace"]}
         case_id = first["metadata"].get("id", first["example_id"])
         try:
-            issues = ask(client, model, NOTES_PROMPT, content, NOTES_SCHEMA)["issues"]
+            issues = llm.ask(NOTES_PROMPT, content, NOTES_SCHEMA, "error analysis")["issues"]
         except Exception as error:
             return [{"case": case_id, "consistency": first["consistency"], "error": str(error)}]
         return [{"id": f"{first['metadata'].get('id', first['example_id'])}#{number}",
@@ -213,13 +190,13 @@ def analyze(folder: Path) -> Path:
             break
         offered = previous + [{"name": category["name"], "description": category["description"]}
                               for category in categories]
-        grouped = ask(client, model, GROUPING_PROMPT,
+        grouped = llm.ask(GROUPING_PROMPT,
                       {"previous_categories": offered,
                        "issues": [{"id": issue["id"], "turn": issue["turn"],
                                    "span": issue["span"], "node": issue["node"],
                                    "what_went_wrong": issue["what_went_wrong"]}
                                   for issue in left]},
-                      GROUPING_SCHEMA)["categories"]
+                      GROUPING_SCHEMA, "error analysis")["categories"]
         by_name = {category["name"]: category for category in categories}
         for category in grouped:
             new_ids = [issue_id for issue_id in category["issues"]
@@ -237,7 +214,7 @@ def analyze(folder: Path) -> Path:
     categories = sorted((category for category in categories if category["issues"]),
                         key=lambda category: -len(category["issues"]))
     analysis = {"experiment_id": report["experiment_id"], "suite": report["suite"],
-                "model": model, "previous_analysis": previous_folder,
+                "model": llm.model(), "previous_analysis": previous_folder,
                 "categories": categories, "issues": issues, "failed_cases": failed}
     (folder / "error_analysis.json").write_text(
         json.dumps(analysis, ensure_ascii=False, indent=2), encoding="utf-8")

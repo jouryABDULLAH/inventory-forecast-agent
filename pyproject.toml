@@ -28,6 +28,7 @@ dependencies = [
     "tabulate>=0.10.0",
     "arize-phoenix-otel>=0.10,<1",
     "arize-phoenix-evals>=2,<3",
+    "tomlkit>=0.13,<1",
 ]
 
 [project.optional-dependencies]

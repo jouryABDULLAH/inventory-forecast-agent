@@ -159,7 +159,8 @@ def results(dataset, experiment) -> list[dict]:
 
 
 def run(suite_name: str, *, repetitions: int = 1, name: str | None = None, dry_run: int = 0,
-        settings: dict | None = None, case_ids: list[str] | None = None) -> Path:
+        settings: dict | None = None, case_ids: list[str] | None = None,
+        detect: bool = False) -> Path:
     project = config()
     suite = load_suites(project)[suite_name]
     settings = settings or {}
@@ -181,7 +182,7 @@ def run(suite_name: str, *, repetitions: int = 1, name: str | None = None, dry_r
               f"[tool.evalkit.suites.{suite_name}] graders (or [tool.evalkit] graders) to change it")
     metadata = suite["setup"](settings) if "setup" in suite else {}
     from evalkit.scan import link, scan
-    snapshot = scan()
+    snapshot = scan(detect=detect)
     now = datetime.now()
     name = name or default_name(settings, repetitions, now)
     client = Client()

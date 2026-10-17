@@ -77,5 +77,8 @@ python -m evalkit run regression
 
 That gives you results, failures, an error report and a versioned snapshot.
 
+The first run also finds the agent's entry file (the file that builds it) and asks you to confirm
+it before writing `entry` to `[tool.evalkit]`; see "Entry detection" in the evalkit README.
+
 So **what you must think about is only steps 1–3**: what goes in, what you expect, and how to
 judge it. Steps 4 and 5 need nothing from you.
