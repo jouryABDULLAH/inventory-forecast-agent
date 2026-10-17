@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+{% block title %}Cases{% endblock %}
+{% block content %}
+<div class="head">
+  <div><h1>Cases</h1><p class="muted" style="margin: 4px 0 0">Each suite's case file, checked the way <code>run</code> checks it.</p></div>
+  {% if failed_runs %}
+  <form method="get" class="row-flex" onsubmit="location.href = '/runs/' + this.run.value + '#add'; return false">
+    <select name="run" style="width: auto" aria-label="Run with failures">
+      {% for run in failed_runs %}<option value="{{ run.folder }}">{{ run.suite }} · {{ run.name }} ({{ run.score.cases_total - run.score.cases }} failed)</option>{% endfor %}
+    </select>
+    <button class="btn">From a run's failures</button>
+  </form>
+  {% endif %}
+</div>
+
+<div class="tabs">
+  <a href="/cases?tab=review&suite={{ suite }}" class="{{ 'on' if tab == 'review' }}">Needs review ({{ queue | length }})</a>
+  <a href="/cases?tab=all&suite={{ suite }}" class="{{ 'on' if tab == 'all' }}">All cases</a>
+</div>
+
+{% if tab == "review" %}
+  {% if queue %}
+  <p class="muted small" style="margin-top: 0">These cases were made from traces: their expected answer is what the agent did, not what it should have done. Correct it, then <strong>Approve</strong> (the mark is removed), or <strong>Discard</strong> the case.</p>
+  <div class="stack">
+    {% for name, case in queue %}
+    <div class="card" id="review-{{ loop.index }}">
+      <div class="row-flex" style="justify-content: space-between; margin-bottom: 10px">
+        <div><h2 class="mono" style="margin: 0">{{ case.id }}</h2><span class="muted small">{{ name }} · {{ case.source or "trace" }}{% if case.trace_id %} · trace <code>{{ case.trace_id[:12] }}</code>{% endif %}</span></div>
+        <span class="tag warn">needs review</span>
+      </div>
+      <div class="grid2">
+        <div><h3>Input</h3><pre class="block">{{ case.input | pretty }}</pre></div>
+        <form hx-post="/cases/{{ name }}/{{ case.id | urlencode }}/approve" hx-target="#review-note-{{ loop.index }}" hx-swap="innerHTML">
+          <label class="field">Expected <span class="hint">JSON; edit it to what the agent should do</span>
+            <textarea name="expected" rows="{{ [((case.expected | pretty).splitlines() | length) + 1, 14] | min }}">{{ case.expected | pretty }}</textarea>
+          </label>
+          <div class="row-flex" style="margin-top: 10px">
+            <button class="btn primary">Approve</button>
+            <button class="btn danger" type="button" hx-post="/cases/{{ name }}/{{ case.id | urlencode }}/discard"
+                    hx-target="#review-note-{{ loop.index }}" hx-swap="innerHTML"
+                    data-confirm-title="Discard {{ case.id }}?" data-confirm-ok="Discard"
+                    data-confirm="The case is removed from {{ suites[name].file }}. The file is in git, so the change shows in git diff and can be undone there.">Discard</button>
+          </div>
+          <div id="review-note-{{ loop.index }}" style="margin-top: 10px"></div>
+        </form>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="card empty">Nothing to review. Cases made from traces show up here until you approve or discard them.</div>
+  {% endif %}
+{% else %}
+<div class="split">
+  <div class="card flush">
+    <div class="card-head"><h2 style="margin: 0">Suites</h2></div>
+    <div class="list">
+      {% for name, found in suites.items() %}
+      <a class="item case-link {{ 'on' if name == suite }}" style="border-radius: 0" href="/cases?tab=all&suite={{ name }}">
+        <span><strong>{{ name }}</strong><br><span class="muted small">{{ found.cases | length }} cases · {{ found.graders | join(", ") }}</span></span>
+        {% if found.errors %}<span class="tag fail">{{ found.errors | length }}</span>
+        {% elif found.review %}<span class="tag warn">{{ found.review | length }} to review</span>
+        {% else %}<span class="tag pass">ok</span>{% endif %}
+      </a>
+      {% endfor %}
+    </div>
+  </div>
+  {% set found = suites[suite] %}
+  <div class="card flush">
+    <div class="card-head"><div><h2 style="margin: 0">{{ suite }}</h2><span class="muted small mono">{{ found.file }}</span></div></div>
+    {% for error in found.errors if not error.startswith("case ") %}<div class="banner error" style="margin: 12px 20px 0"><span class="text">{{ error }}</span></div>{% endfor %}
+    {% for warning in found.warnings %}<div class="banner warn" style="margin: 12px 20px 0"><span class="text">{{ warning }}</span></div>{% endfor %}
+    <div class="table-wrap">
+    <table>
+      <thead><tr><th>Case</th><th>Input</th><th>Check</th></tr></thead>
+      <tbody>
+      {% for case in found.cases %}
+      <tr>
+        <td class="mono small">{{ case.id }}</td>
+        <td class="small">{{ (case.input.message or case.input.input or (case.input.turns[0] if case.input.turns else "") or (case.input | pretty)) | string | truncate(90) if case.input is mapping else "–" }}</td>
+        <td>{% if case.problems %}<span class="tag fail">{{ case.problems | join("; ") }}</span>{% elif case.needs_review %}<span class="tag warn">needs review</span>{% else %}<span class="tag pass">ok</span>{% endif %}</td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

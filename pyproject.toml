@@ -29,6 +29,7 @@ dependencies = [
     "arize-phoenix-otel>=0.10,<1",
     "arize-phoenix-evals>=2,<3",
     "tomlkit>=0.13,<1",
+    "jinja2>=3.1,<4",
 ]
 
 [project.optional-dependencies]

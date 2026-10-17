@@ -1,0 +1,2 @@
+<pre class="block diff mono">{% for line in diff.splitlines() %}{% if line.startswith("+") and not line.startswith("+++") %}<span class="add">{{ line }}</span>{% elif line.startswith("-") and not line.startswith("---") %}<span class="del">{{ line }}</span>{% elif line.startswith("@@") or line.startswith("prompt ") %}<span class="hunk">{{ line }}</span>{% else %}{{ line }}
+{% endif %}{% endfor %}</pre>

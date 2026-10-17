@@ -162,3 +162,36 @@ def test_an_llm_entry_without_code_is_ignored(repo, monkeypatch, capsys):
     with pytest.raises(ValueError, match="could not find the entry file"):
         ensure_entry(repo, interactive=False)
     assert "holds no code; ignored" in capsys.readouterr().out
+
+
+def test_suggest_then_apply_writes_the_shown_choice_and_only_picked_excludes(repo, monkeypatch):
+    write({"app/__init__.py": "", "app/db.py": "def save():\n    pass\n",
+           "app/graph.py": "from app.db import save\n" + GRAPH, "other.py": GRAPH,
+           "evals/task.py": "from app.graph import graph\n" + TASK})
+    calls = []
+    review = {"entry": "other.py", "entry_reason": "the LLM's pick", "exclude": [
+        {"pattern": "app/db.py", "reason": "storage"}]}
+    monkeypatch.setattr(detect, "llm_review",
+                        lambda project, files, found: calls.append(1) or review)
+    assert detect.needed(repo) == "first detection"
+    found = detect.suggest(repo)
+    assert [(entry, source) for entry, _, source in found["options"]] == [
+        ("app/graph.py", "found"), ("other.py", "LLM")]
+    assert found["excludes"] == [{"pattern": "app/db.py", "reason": "storage"}]
+    result = detect.apply(repo, found, 2, [])
+    text = Path("pyproject.toml").read_text(encoding="utf-8")
+    assert 'entry = "other.py"' in text and "exclude" not in text
+    assert result == {"entry": "other.py", "exclude": [], "answer": "picked 2"}
+    assert calls == [1]  # one LLM call: apply writes what suggest showed
+    assert detect.needed({**repo, "entry": "other.py"}) is None
+
+
+def test_apply_keeps_the_current_entry_and_refuses_when_there_is_none(repo):
+    write({"app/__init__.py": "", "app/graph.py": GRAPH,
+           "evals/task.py": "from app.graph import graph\n" + TASK})
+    found = detect.suggest(repo)
+    with pytest.raises(ValueError, match="no entry chosen"):
+        detect.apply(repo, found, None, [])
+    result = detect.apply({**repo, "entry": "app/graph.py"}, found, None, [])
+    assert result["answer"] == "kept current"
+    assert 'entry =' not in Path("pyproject.toml").read_text(encoding="utf-8")

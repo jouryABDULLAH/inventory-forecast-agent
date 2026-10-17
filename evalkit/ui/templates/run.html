@@ -1,0 +1,125 @@
+{% extends "base.html" %}
+{% set m = run.manifest %}
+{% block title %}{{ m.name }}{% endblock %}
+{% block content %}
+<div class="head">
+  <div>
+    <p class="muted small" style="margin: 0"><a href="/">Runs</a> / {{ m.suite }}</p>
+    <h1>{{ m.name }}</h1>
+    <p class="muted small" style="margin: 4px 0 0">
+      {{ (m.created_at or "").replace("T", " ")[:16] }} · {{ m.repetitions }} repetition{{ "s" if m.repetitions != 1 }}
+      · snapshot <code>{{ m.snapshot_id or "–" }}</code>
+      {% if m.url %}· <a href="{{ m.url }}" target="_blank" rel="noopener">open in Phoenix ↗</a>{% endif %}
+      {% if m.dry_run %}· <span class="tag neutral">dry run</span>{% endif %}
+    </p>
+  </div>
+  <div class="row-flex">
+    {% if run.report %}<a class="btn" href="/runs/{{ run.folder }}/report">Full error report</a>{% endif %}
+    <a class="btn" href="/compare?b={{ run.folder }}">Compare</a>
+  </div>
+</div>
+
+{% if run.score %}
+<div class="cards" style="margin-bottom: 16px">
+  <div class="card">
+    <div class="muted small">Cases passed</div>
+    <div class="score"><span class="big {{ 'pass' if run.score.cases == run.score.cases_total else 'fail' }}">{{ run.score.cases }}/{{ run.score.cases_total }}</span><span class="muted">{{ run.score.case_rate | pct }}</span></div>
+    <div class="muted small">attempts {{ run.score.attempts }}/{{ run.score.attempts_total }}</div>
+    <div class="meter"><span style="width: {{ (run.score.case_rate * 100) | round }}%"></span></div>
+  </div>
+  {% for name, grader in run.score.graders.items() %}
+  <div class="card">
+    <div class="muted small">{{ name }}</div>
+    <div class="score"><span class="big" style="font-size: 24px">{{ grader.pass_rate | pct }}</span><span class="muted small">mean {{ "%.2f" | format(grader.mean_score) if grader.mean_score is not none else "–" }}</span></div>
+    <div class="muted small">{{ grader.graded }} graded{% if grader.errors %} · <span class="fail">{{ grader.errors }} errored</span>{% endif %}</div>
+    <div class="meter"><span style="width: {{ ((grader.pass_rate or 0) * 100) | round }}%"></span></div>
+  </div>
+  {% endfor %}
+</div>
+{% else %}
+<div class="banner warn"><span class="text">No scores yet for this run (no failures.json with metrics). Use <strong>Redo failures and analysis</strong> below.</span></div>
+{% endif %}
+
+<div class="split">
+  <div class="stack">
+    <div class="card flush">
+      <div class="card-head"><h2 style="margin: 0">Failures by issue</h2><span class="muted small">from error analysis</span></div>
+      {% if run.groups %}
+      <div class="list">
+        {% for group in run.groups %}
+        <div class="item">
+          <h3>{{ group.name }} <span class="tag fail">{{ group.cases | length }}</span></h3>
+          {% if group.description %}<p class="muted small" style="margin: 0 0 8px">{{ group.description }}</p>{% endif %}
+          {% for name in group.cases %}
+          <button class="case-link" hx-get="/runs/{{ run.folder }}/case/{{ name | urlencode }}" hx-target="#case" hx-swap="innerHTML">
+            <span class="mono">{{ name }}</span>
+            <span class="muted small">{{ run.cases[name].attempts }}/{{ run.cases[name].rows | length }} passed</span>
+          </button>
+          {% endfor %}
+        </div>
+        {% endfor %}
+      </div>
+      {% else %}
+      <div class="empty">{% if run.score %}No failures. ✓{% else %}–{% endif %}</div>
+      {% endif %}
+    </div>
+
+    <details class="card">
+      <summary><strong>Passed cases</strong> <span class="muted small">({{ run.cases.values() | selectattr("passed") | list | length }})</span></summary>
+      <div style="margin-top: 8px">
+      {% for case in run.cases.values() if case.passed %}
+        <button class="case-link" hx-get="/runs/{{ run.folder }}/case/{{ case.id | urlencode }}" hx-target="#case" hx-swap="innerHTML">
+          <span class="mono">{{ case.id }}</span><span class="tag pass">passed</span>
+        </button>
+      {% endfor %}
+      </div>
+    </details>
+
+    <div class="card">
+      <h2>Actions</h2>
+      <div class="stack">
+        {% set failing = run.cases.values() | rejectattr("passed") | list %}
+        <form id="add" hx-post="/runs/{{ run.folder }}/add" hx-target="#job" hx-swap="outerHTML"
+              data-confirm-title="Add these cases to the suite?" data-confirm-ok="Add cases"
+              data-confirm="The picked cases are copied, with their input and expected, into the suite's case file (cases already there are skipped).&#10;&#10;The next run of that suite makes a new Phoenix dataset, because the dataset name includes a hash of the file. Earlier runs stay as they are, but Phoenix can't compare them with runs on the new dataset.">
+          <h3>Add failing cases to a suite</h3>
+          {% if failing %}
+          <div class="checks" style="margin-bottom: 8px">
+            {% for case in failing %}<label><input type="checkbox" name="cases" value="{{ case.id }}" checked> <span class="mono small">{{ case.id }}</span></label>{% endfor %}
+          </div>
+          <div class="row-flex">
+            <select name="suite" style="width: auto">
+              {% for name in suites %}<option value="{{ name }}" {% if name == "regression" %}selected{% endif %}>{{ name }}</option>{% endfor %}
+            </select>
+            <button class="btn">Add to suite</button>
+          </div>
+          {% else %}<p class="muted small" style="margin: 0">No failing cases.</p>{% endif %}
+        </form>
+
+        <form hx-post="/runs/{{ run.folder }}/grade" hx-target="#job" hx-swap="outerHTML"
+              data-confirm-title="Re-grade this run?" data-confirm-ok="Re-grade"
+              data-confirm="The picked graders run again on the stored outputs (the agent doesn't run). Phoenix replaces this experiment's earlier scores for them; evalkit keeps the current results as results.before-grade-<time>.json in the run folder, then redoes failures and error analysis.">
+          <h3>Re-grade</h3>
+          {% if graders %}
+          <div class="checks" style="margin-bottom: 8px">
+            {% for name in graders %}<label><input type="checkbox" name="graders" value="{{ name }}" checked> {{ name }}</label>{% endfor %}
+          </div>
+          <button class="btn" {% if m.dry_run %}disabled title="a dry run isn't in Phoenix"{% endif %}>Re-grade</button>
+          {% else %}<p class="muted small" style="margin: 0">The suite {{ m.suite }} has no case file anymore.</p>{% endif %}
+          {% if run.regraded %}<p class="muted small">Re-graded {{ run.regraded | length }}×, last {{ run.regraded[-1].at.replace("T", " ")[:16] }} ({{ run.regraded[-1].evaluators | join(", ") }}).</p>{% endif %}
+        </form>
+
+        <form hx-post="/runs/{{ run.folder }}/analyze" hx-target="#job" hx-swap="outerHTML">
+          <h3>Failures and error analysis</h3>
+          <p class="muted small" style="margin: 0 0 8px">Run after every run; redo them if analysis failed or the spans weren't in Phoenix yet.</p>
+          <button class="btn">Redo failures and analysis</button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <div class="card" id="case" style="position: sticky; top: 16px">
+    <div class="empty">Pick a case to see its input, expected answer, output and each grader's verdict.</div>
+  </div>
+</div>
+{% endblock %}

@@ -6,6 +6,8 @@ import pytest
 from evalkit import doctor
 from evalkit.run import config
 
+DOCTOR = doctor.doctor  # the fixture below replaces it for init's tests
+
 
 @pytest.fixture
 def fresh(tmp_path, monkeypatch):
@@ -50,3 +52,17 @@ def test_run_stops_early_when_phoenix_is_down(monkeypatch):
     monkeypatch.setenv("PHOENIX_COLLECTOR_ENDPOINT", "http://127.0.0.1:1")
     with pytest.raises(ValueError, match="Phoenix isn't reachable at http://127.0.0.1:1"):
         doctor.require_phoenix()
+
+
+def test_checks_return_data_and_doctor_counts_every_failure(fresh, monkeypatch, capsys):
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    monkeypatch.setenv("PHOENIX_COLLECTOR_ENDPOINT", "http://127.0.0.1:1")
+    found = {name: ok for name, ok, _ in doctor.checks()}
+    assert found["git"] and not found["groq"] and not found["phoenix-local"]
+    assert not found["entry"]
+    monkeypatch.setattr(doctor, "start_phoenix",
+                        lambda url, interactive, ask=True: "✅ Phoenix started (test)")
+    # Starting Phoenix doesn't hide the failures printed before it.
+    assert DOCTOR(interactive=False) is False
+    out = capsys.readouterr().out
+    assert "❌ GROQ_API_KEY isn't set" in out and "✅ Phoenix started (test)" in out

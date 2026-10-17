@@ -1,0 +1,115 @@
+{% extends "base.html" %}
+{% block title %}Versions{% endblock %}
+{% block content %}
+{% set v = versions %}
+<div class="head">
+  <div><h1>Versions</h1><p class="muted" style="margin: 4px 0 0">Each snapshot is a version of the agent: its files and prompt versions.</p></div>
+  <form hx-post="/versions/scan" hx-target="#job" hx-swap="outerHTML"><button class="btn primary">Scan now</button></form>
+</div>
+
+<div class="card" style="margin-bottom: 16px">
+  <div class="row-flex" style="justify-content: space-between; margin-bottom: 8px">
+    <h2 style="margin: 0">Cases passed by snapshot</h2>
+    {% if v.chart %}
+    <form method="get" action="/versions"><select name="suite" onchange="this.form.submit()" style="width: auto" aria-label="Suite">
+      {% for name in v.chart %}<option value="{{ name }}" {% if name == suite %}selected{% endif %}>{{ name }}</option>{% endfor %}
+    </select></form>
+    {% endif %}
+  </div>
+  {% if v.chart.get(suite) %}
+  <p class="muted small" style="margin-top: 0">The newest scored run of {{ suite }} on each snapshot, oldest on the left.</p>
+  <div class="chart" role="img" aria-label="Cases passed per snapshot">
+    {% for snapshot, rate in v.chart[suite] %}
+    <div class="bar" title="{{ snapshot }}: {{ rate | pct }}"><span class="value">{{ rate | pct }}</span><span class="fill" style="height: {{ [rate * 100, 1] | max }}%"></span></div>
+    {% endfor %}
+  </div>
+  <div class="bar-labels">{% for snapshot, rate in v.chart[suite] %}<span class="mono">{{ snapshot[:6] }}</span>{% endfor %}</div>
+  {% else %}<p class="muted">No scored runs yet.</p>{% endif %}
+</div>
+
+<div class="split">
+  <div class="stack">
+    <div class="card flush">
+      <div class="card-head"><h2 style="margin: 0">Prompts</h2><span class="muted small">latest snapshot vs production</span></div>
+      {% if v.phoenix_error %}<div class="banner warn" style="margin: 12px 20px 0"><span class="text">Phoenix isn't reachable ({{ v.phoenix_error }}): production versions unknown.</span></div>{% endif %}
+      {% if v.prompts %}
+      <div class="table-wrap">
+      <table>
+        <thead><tr><th>Prompt</th><th>Latest</th><th>Production</th><th></th></tr></thead>
+        <tbody>
+        {% for prompt in v.prompts %}
+        <tr>
+          <td><strong>{{ prompt.name }}</strong></td>
+          <td class="mono">{{ prompt.code }}</td>
+          <td class="mono">{{ prompt.production }}</td>
+          <td style="white-space: nowrap">
+            {% if not prompt.same and not v.phoenix_error %}
+            <button class="btn small" hx-post="/versions/promote" hx-vals='{"prompt": "{{ prompt.name }}"}' hx-target="#job" hx-swap="outerHTML"
+                    data-confirm-title="Promote {{ prompt.name }} {{ prompt.code }}?" data-confirm-ok="Promote"
+                    data-confirm="Moves the production tag in Phoenix from {{ prompt.production }} to {{ prompt.code }} (the latest snapshot's version). Nothing in your files changes. Logged in promotions.json.">Promote {{ prompt.code }}</button>
+            {% if prompt.production not in ("none", "?") %}
+            <button class="btn small" hx-post="/versions/pull" hx-vals='{"prompt": "{{ prompt.name }}"}' hx-target="#job" hx-swap="outerHTML"
+                    data-confirm-title="Pull {{ prompt.name }} {{ prompt.production }}?" data-confirm-ok="Pull"
+                    data-confirm="Writes the production version ({{ prompt.production }}) of {{ prompt.name }} back into the file that defines it, then scans. Your current definition is kept in a snapshot, so it can be restored.">Pull {{ prompt.production }}</button>
+            {% endif %}
+            {% elif prompt.same %}<span class="tag pass">in production</span>{% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      </div>
+      {% else %}<div class="empty">No prompts found yet. Run <strong>Scan now</strong>.</div>{% endif %}
+    </div>
+
+    {% if v.promotions %}
+    <div class="card flush">
+      <div class="card-head"><h2 style="margin: 0">Promotions</h2></div>
+      <div class="list">
+        {% for entry in v.promotions %}
+        <div class="item small"><strong>{{ entry.prompt }}</strong> {{ entry.from }} → {{ entry.to }} <span class="tag neutral">{{ entry.tag }}</span><br><span class="muted">{{ entry.at.replace("T", " ")[:16] }} · snapshot <code>{{ entry.snapshot }}</code></span></div>
+        {% endfor %}
+      </div>
+    </div>
+    {% endif %}
+  </div>
+
+  <div class="card flush">
+    <div class="card-head"><h2 style="margin: 0">Snapshots</h2><span class="muted small">newest first</span></div>
+    {% if v.snapshots %}
+    <div class="list">
+      {% for snapshot in v.snapshots %}
+      <div class="item">
+        <div class="row-flex" style="justify-content: space-between">
+          <div>
+            <span class="mono"><strong>{{ snapshot.id }}</strong></span>{% if snapshot.id == v.latest %} <span class="tag neutral">latest</span>{% endif %}
+            <div class="muted small">{{ snapshot.created_at.replace("T", " ")[:16] }} · {{ snapshot.branch }}</div>
+          </div>
+          <div class="row-flex">
+            <button class="btn small" hx-get="/versions/diff?a={{ snapshot.id }}" hx-target="#diff-{{ snapshot.id }}" hx-swap="innerHTML">Diff to current <span class="spinner htmx-indicator"></span></button>
+            <button class="btn small" hx-post="/versions/{{ snapshot.id }}/restore" hx-vals='{"prompts": "1"}' hx-target="#job" hx-swap="outerHTML"
+                    data-confirm-title="Restore the prompt files of {{ snapshot.id }}?" data-confirm-ok="Restore prompts"
+                    data-confirm="Writes back only the files that define prompts, as they were in this snapshot. The current state is scanned first, so it can be restored again.">Restore prompts</button>
+            <button class="btn small danger" hx-post="/versions/{{ snapshot.id }}/restore" hx-target="#job" hx-swap="outerHTML"
+                    data-confirm-title="Restore all files of {{ snapshot.id }}?" data-confirm-ok="Restore files"
+                    data-confirm="Writes this snapshot's agent files back over your current ones. Files that aren't in the snapshot are left as they are. The current state is scanned first, so it can be restored again.">Restore files…</button>
+          </div>
+        </div>
+        <div class="small" style="margin-top: 6px">
+          {% if snapshot.changed %}<span class="muted">prompts:</span> {{ snapshot.changed | join(", ") }}{% else %}<span class="muted">prompts unchanged</span>{% endif %}
+          {% if snapshot.removed %} · <span class="muted">removed:</span> {{ snapshot.removed | join(", ") }}{% endif %}
+        </div>
+        {% for run in snapshot.runs %}
+        <div class="small" style="margin-top: 4px">
+          <a href="/runs/{{ run.folder_name }}">{{ run.suite }} · {{ run.name }}</a>
+          {% if run.score %}<span class="{{ 'pass' if run.score.cases == run.score.cases_total else 'fail' }}">{{ run.score.cases }}/{{ run.score.cases_total }}</span>{% elif run.dry_run %}<span class="tag neutral">dry run</span>{% endif %}
+        </div>
+        {% endfor %}
+        <div id="diff-{{ snapshot.id }}"></div>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}<div class="empty">No snapshots yet. Run <strong>Scan now</strong>.</div>{% endif %}
+  </div>
+</div>
+{% endblock %}

@@ -2,7 +2,7 @@
 
     python -m evalkit add-case <trace-id> [<trace-id> ...] --suite <suite>
     python -m evalkit add-case --session <session-id> --suite <suite>
-    python -m evalkit add-case --failures <run folder> --suite <suite>
+    python -m evalkit add-case --failures <run folder> --suite <suite> [--cases ID,...]
 
 A trace becomes a single-turn case: input.message is the last user message of the root span's
 input, input.history the messages before it (when the input holds them), expected.answer the
@@ -14,7 +14,11 @@ something else sets [tool.evalkit] from_trace = "module:function": it gets the r
 the trace's spans and returns {"input": ..., "expected": ...}.
 
 --failures copies the failing cases of a run folder (their own input and expected, from the run's
-dataset) into the suite, e.g. to keep a capability failure as a regression case.
+dataset) into the suite, e.g. to keep a capability failure as a regression case; --cases keeps only
+those case IDs of them.
+
+review() approves a case (its corrected expected replaces the old one and needs_review goes) or
+discards it; the UI's Approve and Discard call it, and nothing is written unless check passes.
 
 The traces are read from the Phoenix project in --project, else PHOENIX_PROJECT_NAME, else
 [tool.evalkit] prefix. A case whose id is already in the suite is skipped.
@@ -130,9 +134,11 @@ def failure_cases(folder: Path) -> list[dict]:
 
 
 def add_cases(suite: str, trace_ids: list[str] | None = None, session: str | None = None,
-              failures: Path | None = None, project: str | None = None) -> tuple[Path, list, list]:
-    """Append the cases to <evals>/datasets/<suite>.json (made if missing). Returns the file,
-    the cases added and the ids skipped (already there)."""
+              failures: Path | None = None, project: str | None = None,
+              case_ids: list[str] | None = None) -> tuple[Path, list, list]:
+    """Append the cases to <evals>/datasets/<suite>.json (made if missing); case_ids keeps only
+    those of the run's failures. Returns the file, the cases added and the ids skipped (already
+    there)."""
     settings = config()
     convert = resolve(settings["from_trace"]) if settings.get("from_trace") else default_case
     client, name = Client(), project_name(project)
@@ -140,8 +146,14 @@ def add_cases(suite: str, trace_ids: list[str] | None = None, session: str | Non
     if session:
         new.append(session_case(client, name, session, convert))
     if failures:
-        new += failure_cases(failures)
-    path = Path(settings.get("evals", "evals")) / "datasets" / f"{suite}.json"
+        failing = failure_cases(failures)
+        if case_ids:
+            unknown = set(case_ids) - {case["id"] for case in failing}
+            if unknown:
+                raise ValueError(f"not failures of {failures.as_posix()}: {sorted(unknown)}")
+            failing = [case for case in failing if case["id"] in case_ids]
+        new += failing
+    path = suite_path(settings, suite)
     document = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"cases": []}
     known = {case.get("id") for case in document["cases"] if isinstance(case, dict)}
     added, skipped = [], []
@@ -152,3 +164,32 @@ def add_cases(suite: str, trace_ids: list[str] | None = None, session: str | Non
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(document, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return path, added, [case["id"] for case in skipped]
+
+
+def suite_path(settings: dict, suite: str) -> Path:
+    return Path(settings.get("evals", "evals")) / "datasets" / f"{suite}.json"
+
+
+def review(suite: str, case_id: str, expected: dict | None = None) -> Path:
+    """Approve a case that needs review (expected given: it replaces the case's expected and the
+    needs_review mark goes) or discard it (expected None: the case is removed). The file is
+    written only when the result passes check."""
+    path = suite_path(config(), suite)
+    document = json.loads(path.read_text(encoding="utf-8"))
+    cases = document["cases"]
+    matches = [index for index, case in enumerate(cases)
+               if isinstance(case, dict) and case.get("id") == case_id]
+    if not matches:
+        raise ValueError(f"no case {case_id!r} in {path.as_posix()}")
+    if expected is None:
+        del cases[matches[0]]
+    else:
+        cases[matches[0]]["expected"] = expected
+        cases[matches[0]].pop("needs_review", None)
+    from evalkit.check import case_problems
+    problems = case_problems(cases) if cases else ["needs at least one case"]
+    if problems:
+        raise ValueError(f"not saved, {path.as_posix()} would have problems:\n"
+                         + "\n".join(problems))
+    path.write_text(json.dumps(document, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return path

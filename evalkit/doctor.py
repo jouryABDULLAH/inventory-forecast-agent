@@ -76,21 +76,27 @@ def phoenix_up(url: str) -> bool:
 
 def require_phoenix():
     """Stop with a clear message when Phoenix isn't reachable (run calls this first)."""
-    url = str(get_base_url()).rstrip("/")
+    url = phoenix_url()
     if not phoenix_up(url):
         raise ValueError(f"Phoenix isn't reachable at {url}; start it (python -m evalkit doctor "
                          f"checks the setup and can start it)")
 
 
-def start_phoenix(url: str, interactive: bool) -> str:
-    """Offer to start a local Phoenix with phoenix serve; what happened, as a line to print."""
+def phoenix_url() -> str:
+    return str(get_base_url()).rstrip("/")
+
+
+def start_phoenix(url: str, interactive: bool, ask: bool = True) -> str:
+    """Offer to start a local Phoenix with phoenix serve (ask=False: start it without asking);
+    what happened, as a line to print."""
     command = shutil.which("phoenix")
     if not command:
         return ("❌ Phoenix isn't running and the phoenix command isn't installed (or not on "
                 "PATH): pip install arize-phoenix, then phoenix serve (or run its Docker image)")
     try:
-        start = interactive and input(f"Phoenix isn't running at {url}; start it now (phoenix "
-                                      f"serve)? [Y/n] ").strip().lower() in ("", "y", "yes")
+        start = not ask or interactive and input(
+            f"Phoenix isn't running at {url}; start it now (phoenix serve)? [Y/n] "
+        ).strip().lower() in ("", "y", "yes")
     except EOFError:
         start = False
     if not start:
@@ -112,68 +118,88 @@ def start_phoenix(url: str, interactive: bool) -> str:
     return f"❌ Phoenix was started but isn't answering yet; see {log.as_posix()}"
 
 
-def doctor(interactive: bool) -> bool:
-    """Print a ✅/❌ line per check; True when everything passed."""
+def checks() -> list[tuple[str, bool, str]]:
+    """Each check as (name, passed, what it found or how to fix it); nothing is started or
+    asked. The Phoenix check is named "phoenix-local" when a local Phoenix isn't running (doctor
+    offers to start it)."""
     project = config()
-    lines = []
+    found = []
     try:
         subprocess.run(["git", "rev-parse", "--is-inside-work-tree"], check=True,
                        capture_output=True)
-        lines.append("✅ git repository")
+        found.append(("git", True, "git repository"))
     except (subprocess.CalledProcessError, FileNotFoundError):
-        lines.append("❌ not a git repository (snapshots are stored in git): run git init")
+        found.append(("git", False, "not a git repository (snapshots are stored in git): run "
+                                    "git init"))
 
     if not os.environ.get("GROQ_API_KEY"):
-        lines.append("❌ GROQ_API_KEY isn't set: add it to .env (error analysis, entry detection "
-                     "and the judges use it)")
+        found.append(("groq", False, "GROQ_API_KEY isn't set: add it to .env (error analysis, "
+                                     "entry detection and the judges use it)"))
     else:
         from groq import AuthenticationError, Groq
         try:
             models = {model.id for model in Groq().models.list().data}
-            lines.append("✅ GROQ_API_KEY works")
-            lines.append(f"✅ model {llm.model()} is available on Groq" if llm.model() in models
-                         else f"❌ model {llm.model()} isn't available on Groq: set "
-                              f"[tool.evalkit] model to one listed at console.groq.com/docs/models")
+            found.append(("groq", True, "GROQ_API_KEY works"))
+            found.append(("model", True, f"model {llm.model()} is available on Groq")
+                         if llm.model() in models else
+                         ("model", False, f"model {llm.model()} isn't available on Groq: set "
+                                          f"[tool.evalkit] model to one listed at "
+                                          f"console.groq.com/docs/models"))
         except AuthenticationError:
-            lines.append("❌ GROQ_API_KEY is rejected by Groq: check the key in .env")
+            found.append(("groq", False, "GROQ_API_KEY is rejected by Groq: check the key in .env"))
 
-    url = str(get_base_url()).rstrip("/")
+    url = phoenix_url()
     local = urlparse(url).hostname in ("localhost", "127.0.0.1", "0.0.0.0")
     if not local and not get_env_phoenix_api_key():
-        lines.append(f"❌ Phoenix at {url} is remote: add PHOENIX_API_KEY to .env")
+        found.append(("phoenix-key", False, f"Phoenix at {url} is remote: add PHOENIX_API_KEY "
+                                            f"to .env"))
     if phoenix_up(url):
-        lines.append(f"✅ Phoenix is reachable at {url}")
+        found.append(("phoenix", True, f"Phoenix is reachable at {url}"))
     elif local:
-        print("\n".join(lines))
-        lines = [start_phoenix(url, interactive)]
+        found.append(("phoenix-local", False, f"Phoenix isn't running at {url}: start it with "
+                                              f"phoenix serve"))
     else:
-        lines.append(f"❌ Phoenix isn't reachable at {url}: check PHOENIX_COLLECTOR_ENDPOINT "
-                     f"and PHOENIX_API_KEY in .env")
+        found.append(("phoenix", False, f"Phoenix isn't reachable at {url}: check "
+                                        f"PHOENIX_COLLECTOR_ENDPOINT and PHOENIX_API_KEY in .env"))
 
     entry = project.get("entry")
-    lines.append(f"✅ entry {entry}" if entry and Path(entry).is_file()
-                 else "❌ no entry file: run python -m evalkit detect")
+    found.append(("entry", True, f"entry {entry}") if entry and Path(entry).is_file()
+                 else ("entry", False, "no entry file: run python -m evalkit detect"))
 
     evals = project.get("evals", "evals")
     module = f"{Path(evals).as_posix().replace('/', '.')}.task"
     sys.path.insert(0, str(Path.cwd()))
     try:
         importlib.import_module(module)
-        lines.append(f"✅ {evals}/task.py imports")
+        found.append(("task", True, f"{evals}/task.py imports"))
     except Exception as error:  # any import failure is the user's to see
-        lines.append(f"❌ {evals}/task.py doesn't import: {type(error).__name__}: {error}")
+        found.append(("task", False, f"{evals}/task.py doesn't import: "
+                                     f"{type(error).__name__}: {error}"))
 
     from evalkit.check import check
     try:
         results = check(project)
         errors = sum(len(result["errors"]) for result in results.values())
-        lines.append(f"✅ {len(results)} dataset(s) pass check" if not errors
-                     else f"❌ {errors} problem(s) in the datasets: run python -m evalkit check")
+        found.append(("datasets", True, f"{len(results)} dataset(s) pass check") if not errors
+                     else ("datasets", False, f"{errors} problem(s) in the datasets: run "
+                                              f"python -m evalkit check"))
     except ValueError as error:
-        lines.append(f"❌ datasets: {error}")
+        found.append(("datasets", False, f"datasets: {error}"))
+    return found
 
-    print("\n".join(lines))
-    return not any(line.startswith("❌") for line in lines)
+
+def doctor(interactive: bool) -> bool:
+    """Print a ✅/❌ line per check, offering to start a local Phoenix that isn't running; True
+    when everything passed."""
+    passed = True
+    for name, ok, text in checks():
+        line = f"{'✅' if ok else '❌'} {text}"
+        if name == "phoenix-local":
+            line = start_phoenix(phoenix_url(), interactive)
+            ok = line.startswith("✅")
+        print(line, flush=True)
+        passed = passed and ok
+    return passed
 
 
 def init(interactive: bool) -> bool:

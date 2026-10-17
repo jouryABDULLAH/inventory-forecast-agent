@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}evalkit{% endblock %} · evalkit</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;600&display=swap">
+  <link rel="stylesheet" href="/static/app.css">
+  <script src="/static/app.js"></script>
+  <script src="/static/htmx.min.js" defer></script>
+</head>
+<body>
+<div class="shell">
+  <nav class="side" aria-label="Screens">
+    <div class="brand"><span class="dot"></span>evalkit</div>
+    <a class="nav {% if section == 'runs' %}on{% endif %}" href="/">Runs</a>
+    <a class="nav {% if section == 'compare' %}on{% endif %}" href="/compare">Compare</a>
+    <a class="nav {% if section == 'cases' %}on{% endif %}" href="/cases">
+      <span>Cases</span>{% if review_count %}<span class="count" title="cases that need review">{{ review_count }}</span>{% endif %}
+    </a>
+    <a class="nav {% if section == 'versions' %}on{% endif %}" href="/versions">Versions</a>
+    <div class="grow"></div>
+    <button class="theme" type="button" onclick="toggleTheme()">◐ Light / dark</button>
+  </nav>
+  <main>
+    <div id="status" hx-get="/status" hx-trigger="load" hx-swap="outerHTML">
+      <div class="status"><span class="chip"><span class="spinner"></span>checking setup…</span></div>
+    </div>
+    <div id="detect" hx-get="/detect" hx-trigger="load" hx-swap="outerHTML"></div>
+    {% include "partials/job.html" %}
+    {% block content %}{% endblock %}
+  </main>
+</div>
+<dialog id="confirm">
+  <form method="dialog">
+    <div class="body"><h2></h2><p></p></div>
+    <div class="actions">
+      <button class="btn" value="cancel">Cancel</button>
+      <button class="btn primary" value="ok" data-ok>Continue</button>
+    </div>
+  </form>
+</dialog>
+</body>
+</html>

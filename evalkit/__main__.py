@@ -2,12 +2,14 @@
 
     python -m evalkit init
     python -m evalkit doctor
+    python -m evalkit ui [--port 8765]
     python -m evalkit run [suite] [--reps N] [--name NAME] [--dry-run N] [--cases ID,...]
-                          [--set KEY=VALUE ...]
+                          [--graders NAME,...] [--set KEY=VALUE ...]
     python -m evalkit fetch <experiment-id>
     python -m evalkit grade <experiment-id or run folder> [--graders NAME,...]
     python -m evalkit check [suite ...]
     python -m evalkit add-case [trace-id ...] --suite SUITE [--session ID] [--failures FOLDER]
+                               [--cases ID,...]
     python -m evalkit failures <run folder>
     python -m evalkit analyze <run folder>
     python -m evalkit scan [--no-detect]
@@ -21,8 +23,9 @@
 A <snapshot> is a snapshot ID, "latest", "latest~N" (N before the newest) or an experiment ID.
 
 run: the suite defaults to [tool.evalkit] default in pyproject.toml; each --set is passed to the
-suite's setup; --cases runs only those case IDs, recorded as their own Phoenix dataset. Failure
-extraction and error analysis follow the run. fetch: saves an experiment already in Phoenix as a
+suite's setup; --cases runs only those case IDs, recorded as their own Phoenix dataset;
+--graders runs only those of the suite's graders. Failure extraction and error analysis follow
+the run. fetch: saves an experiment already in Phoenix as a
 run folder. grade: runs the suite's current graders (or --graders) again on an experiment's
 stored outputs without running the agent, then failure extraction and error analysis; Phoenix
 replaces the old scores, so the folder keeps results.before-grade-<time>.json. failures: writes the folder's failing runs, with their spans, to failures.json.
@@ -59,6 +62,8 @@ def main(argv=None):
     run_parser.add_argument("--cases", metavar="ID,...",
                             help="Run only these case IDs (recorded, unlike --dry-run)")
     run_parser.add_argument("--set", action="append", default=[], metavar="KEY=VALUE")
+    run_parser.add_argument("--graders", metavar="NAME,...",
+                            help="Run only these of the suite's graders")
     fetch_parser = commands.add_parser("fetch", help="Save an existing experiment as a run folder")
     fetch_parser.add_argument("experiment_id")
     add_parser = commands.add_parser("add-case", help="Add cases from traces or a run's failures")
@@ -67,6 +72,8 @@ def main(argv=None):
     add_parser.add_argument("--session", help="One multi-turn case from a Phoenix session")
     add_parser.add_argument("--failures", type=Path, metavar="FOLDER",
                             help="The failing cases of a run folder")
+    add_parser.add_argument("--cases", metavar="ID,...",
+                            help="With --failures: only these of its failing cases")
     add_parser.add_argument("--project",
                             help="Phoenix project (default: PHOENIX_PROJECT_NAME, else prefix)")
     check_parser = commands.add_parser("check", help="Check the suites' case files")
@@ -84,6 +91,8 @@ def main(argv=None):
                              help="Skip entry detection even if the project's files changed")
     commands.add_parser("init", help="Create task.py, an example dataset and the settings")
     commands.add_parser("doctor", help="Check that evalkit can run here")
+    ui_parser = commands.add_parser("ui", help="Open the web UI (127.0.0.1 only)")
+    ui_parser.add_argument("--port", type=int, default=8765)
     detect_parser = commands.add_parser("detect", help="Find the entry file and excludes")
     detect_parser.add_argument("--accept", type=int, choices=[1, 2],
                                help="Pick suggestion 1 or 2 (with its excludes) without asking")
@@ -111,6 +120,10 @@ def main(argv=None):
         from evalkit.run import fetch
         print(f"results: {fetch(args.experiment_id)}")
         return
+    if args.command == "ui":
+        from evalkit.ui.app import serve
+        serve(args.port)
+        return
     if args.command in ("init", "doctor"):
         from evalkit import doctor
         command = doctor.init if args.command == "init" else doctor.doctor
@@ -127,9 +140,12 @@ def main(argv=None):
         from evalkit.cases import add_cases
         if not (args.trace_ids or args.session or args.failures):
             parser.error("add-case needs trace IDs, --session or --failures")
+        if args.cases and not args.failures:
+            parser.error("--cases goes with --failures")
         try:
             path, added, skipped = add_cases(args.suite, args.trace_ids, args.session,
-                                             args.failures, args.project)
+                                             args.failures, args.project,
+                                             args.cases.split(",") if args.cases else None)
         except ValueError as error:
             sys.exit(str(error))
         print(f"{path.as_posix()}: added {', '.join(case['id'] for case in added) or 'nothing'}"
@@ -257,7 +273,7 @@ def main(argv=None):
     try:
         folder = run(suite, repetitions=args.reps, name=args.name, dry_run=args.dry_run,
                      settings=settings, case_ids=args.cases.split(",") if args.cases else None,
-                     detect=True)
+                     graders=args.graders.split(",") if args.graders else None, detect=True)
     except ValueError as error:
         sys.exit(str(error))
     report(folder)

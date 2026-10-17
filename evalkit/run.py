@@ -161,13 +161,25 @@ def results(dataset, experiment) -> list[dict]:
     return sorted(rows, key=lambda row: (order[row["example_id"]], row["repetition"]))
 
 
+def pick_graders(suite_name: str, evaluators: list, names: list[str] | None) -> list:
+    """The suite's graders, or only the named ones (each must be one of them)."""
+    if not names:
+        return evaluators
+    unknown = set(names) - {evaluator.__name__ for evaluator in evaluators}
+    if unknown:
+        raise ValueError(f"not graders of suite {suite_name}: {sorted(unknown)}; it "
+                         f"has {', '.join(evaluator.__name__ for evaluator in evaluators)}")
+    return [evaluator for evaluator in evaluators if evaluator.__name__ in names]
+
+
 def run(suite_name: str, *, repetitions: int = 1, name: str | None = None, dry_run: int = 0,
         settings: dict | None = None, case_ids: list[str] | None = None,
-        detect: bool = False) -> Path:
+        graders: list[str] | None = None, detect: bool = False) -> Path:
     project = config()
     from evalkit.doctor import require_phoenix
     require_phoenix()
     suite = load_suites(project)[suite_name]
+    suite["evaluators"] = pick_graders(suite_name, suite["evaluators"], graders)
     settings = settings or {}
     if settings and "setup" not in suite:
         raise ValueError(f"suite {suite_name!r} has no setup to receive {settings}")
@@ -281,13 +293,7 @@ def grade(reference: str, names: list[str] | None = None) -> Path:
     if manifest["suite"] not in suites:
         raise ValueError(f"suite {manifest['suite']!r} has no dataset file anymore; suites: "
                          f"{', '.join(suites)}")
-    evaluators = suites[manifest["suite"]]["evaluators"]
-    if names:
-        unknown = set(names) - {evaluator.__name__ for evaluator in evaluators}
-        if unknown:
-            raise ValueError(f"not graders of suite {manifest['suite']}: {sorted(unknown)}; it "
-                             f"has {', '.join(evaluator.__name__ for evaluator in evaluators)}")
-        evaluators = [evaluator for evaluator in evaluators if evaluator.__name__ in names]
+    evaluators = pick_graders(manifest["suite"], suites[manifest["suite"]]["evaluators"], names)
     now = datetime.now()
     if (folder / "results.json").exists():
         (folder / f"results.before-grade-{now:%Y%m%d-%H%M%S}.json").write_bytes(

@@ -283,46 +283,87 @@ def write_settings(entry: str, excludes: list[str], add_roots: list[str]):
                     newline="\r\n" if b"\r\n" in raw else "\n")
 
 
-def ensure_entry(project: dict, interactive: bool, accept: int | None = None,
-                 force: bool = False):
-    """Run detection when the structure changed (or when forced) and apply the answer. Raises
-    ValueError when there is no entry and none was chosen."""
-    files = tracked_files(project)
+def needed(project: dict) -> str | None:
+    """Why detection should run now (first detection, no entry, the structure changed), or
+    None."""
     path = record_path(project)
     record = json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
-    if not force and project.get("entry") and record and record["files"] == files:
-        return
-    why = ("asked for" if force else "first detection" if not record
-           else "the project's files were added, removed or moved")
+    if project.get("entry") and record and record["files"] == tracked_files(project):
+        return None
+    return ("first detection" if not record
+            else "the project's files were added, removed or moved")
+
+
+def suggest(project: dict, why: str = "asked for") -> dict:
+    """Detect (deterministic pass, then the LLM review): the options [(entry, reason, source)],
+    the excludes [{pattern, reason}] that match a file an option brings in, whether roots = ["src"]
+    is needed, notes about ignored LLM answers, and the file list the answer is recorded with."""
+    files = tracked_files(project)
     found = deterministic(project, files)
     review = llm_review(project, files, found)
     options = ([(found["entry"], found["reason"], "found")] if found["entry"] else []) + [
         (entry, reason, "found") for entry, reason in found["others"]]
-    lines = [f"entry detection ({why}); current entry: {project.get('entry') or 'none'}"]
+    notes = []
     if review.get("entry") and not Path(review["entry"]).is_file():
-        lines.append(f"  the LLM suggested {review['entry']}, which doesn't exist; ignored")
+        notes.append(f"the LLM suggested {review['entry']}, which doesn't exist; ignored")
     elif review.get("entry") and not has_code(review["entry"]):
-        lines.append(f"  the LLM suggested {review['entry']}, which holds no code; ignored")
+        notes.append(f"the LLM suggested {review['entry']}, which holds no code; ignored")
     elif review.get("entry") in [entry for entry, _, _ in options]:
-        lines.append(f"  the LLM agrees: {review['entry_reason']}")
+        notes.append(f"the LLM agrees: {review['entry_reason']}")
     elif review.get("entry"):
         options.append((review["entry"], review["entry_reason"], "LLM"))
     if review.get("note"):
-        lines.append(f"  {review['note']}")
-    lines += [f"  {number}) {entry}  ({source}: {reason})"
-              for number, (entry, reason, source) in enumerate(options, start=1)]
+        notes.append(review["note"])
     # A src layout without roots set: scan would miss what the entry imports from src/.
     with_src = {**project, "roots": [*project.get("roots", []), "src"]}
     roots_needed = Path("src").is_dir() and "src" not in project.get("roots", []) and any(
         len(brought_in(with_src, entry)) > len(brought_in(project, entry))
         for entry, _, _ in options)
-    if roots_needed:
-        lines.append('  roots = ["src"] is needed too: the entry imports modules from src/')
     reachable = {path for entry, _, _ in options
                  for path in brought_in(with_src if roots_needed else project, entry)}
     excludes = [item for item in review.get("exclude", [])
                 if any(fnmatch(path, item["pattern"]) for path in reachable)
                 and not any(fnmatch(entry, item["pattern"]) for entry, _, _ in options)]
+    return {"why": why, "current": project.get("entry"), "options": options, "notes": notes,
+            "roots_needed": roots_needed, "excludes": excludes, "files": files}
+
+
+def apply(project: dict, found: dict, choice: int | None, excludes: list[str],
+          answer: str = "kept current") -> dict:
+    """Write option number choice (1-based) with these exclude patterns (and roots = ["src"] when
+    needed) to pyproject.toml, or keep the current entry (choice None); record the answer with
+    the file list, so detection isn't repeated until the structure changes."""
+    if choice is None:
+        if not project.get("entry"):
+            raise ValueError("no entry chosen; set [tool.evalkit] entry in pyproject.toml")
+        result = {"entry": project["entry"], "exclude": [], "answer": answer}
+    else:
+        entry = found["options"][choice - 1][0]
+        write_settings(entry, excludes, ["src"] if found["roots_needed"] else [])
+        result = {"entry": entry, "exclude": excludes, "answer": f"picked {choice}"}
+    path = record_path(project)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"files": found["files"], **result,
+                                "at": datetime.now().isoformat(timespec="seconds")},
+                               indent=2), encoding="utf-8")
+    return result
+
+
+def ensure_entry(project: dict, interactive: bool, accept: int | None = None,
+                 force: bool = False):
+    """Run detection when the structure changed (or when forced) and apply the answer. Raises
+    ValueError when there is no entry and none was chosen."""
+    why = "asked for" if force else needed(project)
+    if not why:
+        return
+    found = suggest(project, why)
+    options, excludes = found["options"], found["excludes"]
+    lines = [f"entry detection ({why}); current entry: {project.get('entry') or 'none'}"]
+    lines += [f"  {note}" for note in found["notes"]]
+    lines += [f"  {number}) {entry}  ({source}: {reason})"
+              for number, (entry, reason, source) in enumerate(options, start=1)]
+    if found["roots_needed"]:
+        lines.append('  roots = ["src"] is needed too: the entry imports modules from src/')
     if excludes:
         lines.append("  suggested excludes:")
         lines += [f"    {item['pattern']}  ({item['reason']})" for item in excludes]
@@ -347,28 +388,20 @@ def ensure_entry(project: dict, interactive: bool, accept: int | None = None,
             suggestion = options[0][0]
             raise ValueError(f"no entry set; add to [tool.evalkit] in pyproject.toml:\n"
                              f'entry = "{suggestion}"'
-                             + ('\nroots = ["src"]' if roots_needed else "") + (
+                             + ('\nroots = ["src"]' if found["roots_needed"] else "") + (
                                  f"\nexclude = {json.dumps([item['pattern'] for item in excludes])}"
                                  if excludes else "")
                              + "\n(or run python -m evalkit detect)")
         print(f"no terminal to ask: keeping entry = {project['entry']} "
               f"(python -m evalkit detect to choose)")
-        answer = {"entry": project["entry"], "exclude": [], "answer": "kept current (no terminal)"}
+        apply(project, found, None, [], "kept current (no terminal)")
     elif choice.isdigit() and 1 <= int(choice) <= len(options):
-        entry = options[int(choice) - 1][0]
         add = [item["pattern"] for item in excludes]
         if add and accept is None and interactive:
             add = add if input("add these excludes? [Y/n] ").strip().lower() in ("", "y", "yes") \
                 else []
-        write_settings(entry, add, ["src"] if roots_needed else [])
-        print(f"pyproject.toml: entry = {entry}" + (f"; exclude += {add}" if add else "")
-              + ('; roots += ["src"]' if roots_needed else ""))
-        answer = {"entry": entry, "exclude": add, "answer": f"picked {choice}"}
-    elif not project.get("entry"):
-        raise ValueError("no entry chosen; set [tool.evalkit] entry in pyproject.toml")
+        result = apply(project, found, int(choice), add)
+        print(f"pyproject.toml: entry = {result['entry']}" + (f"; exclude += {add}" if add else "")
+              + ('; roots += ["src"]' if found["roots_needed"] else ""))
     else:
-        answer = {"entry": project["entry"], "exclude": [], "answer": "kept current"}
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"files": files, **answer,
-                                "at": datetime.now().isoformat(timespec="seconds")},
-                               indent=2), encoding="utf-8")
+        apply(project, found, None, [])

@@ -4,11 +4,12 @@ Runs an eval suite as a Phoenix experiment and saves what was run and what faile
 owns its datasets, tasks and graders; evalkit only knows Phoenix.
 
 ```
-python -m evalkit run [suite] [--reps N] [--name NAME] [--dry-run N] [--cases ID,...] [--set KEY=VALUE ...]
+python -m evalkit ui [--port 8765]
+python -m evalkit run [suite] [--reps N] [--name NAME] [--dry-run N] [--cases ID,...] [--graders NAME,...] [--set KEY=VALUE ...]
 python -m evalkit fetch <experiment-id>
 python -m evalkit grade <experiment-id or run folder> [--graders NAME,...]
 python -m evalkit check [suite ...]
-python -m evalkit add-case [trace-id ...] --suite SUITE [--session ID] [--failures FOLDER] [--project NAME]
+python -m evalkit add-case [trace-id ...] --suite SUITE [--session ID] [--failures FOLDER [--cases ID,...]] [--project NAME]
 python -m evalkit failures <run folder>
 python -m evalkit analyze <run folder>
 python -m evalkit scan
@@ -22,7 +23,34 @@ python -m evalkit pull [NAME ...] [--tag TAG]
 A `<snapshot>` is a snapshot ID, `latest`, `latest~N` (N snapshots before the newest) or the ID
 of an experiment that ran on it.
 
-`run` does the eval run, then failure extraction, then error analysis.
+`run` does the eval run, then failure extraction, then error analysis. `--graders` runs only
+those of the suite's graders (without it, all of them).
+
+## The web UI: `ui`
+
+```
+python -m evalkit ui            # http://127.0.0.1:8765, this machine only
+```
+
+- **Runs**: every run with *cases passed* (every repetition of the case passed) and *attempts*
+  (each repetition counted on its own); **New run** with the suite, name, repetitions, dry run,
+  case IDs, which graders, and the suite's setup settings. A run's page shows each grader's
+  score, the failures grouped by the error analysis' issues, each case's input, expected, output
+  and verdicts, the full error report, and: add the failing cases you pick to a suite, re-grade
+  with the graders you pick, redo failures and analysis.
+- **Compare**: two runs' scores side by side and `diff` between their snapshots.
+- **Cases**: each suite's cases with `check`'s problems; **Needs review** lists the cases made
+  from traces: correct `expected`, then **Approve** (the mark goes) or **Discard** (the case goes).
+  Nothing is written unless the file still passes `check`.
+- **Versions**: cases passed per snapshot, the snapshots with their runs, **Diff**, **Restore**
+  (all files or prompts only), each prompt's latest vs production version with **Promote** and
+  **Pull**, and **Scan now**.
+- On every screen: doctor's checks (with **Start Phoenix** when a local Phoenix is down) and, when
+  the project's files were added, removed or moved, the entry question (it is asked there before
+  a run or scan starts).
+
+Buttons run the same command as the terminal (`python -m evalkit ...`) in the background, one at
+a time, with its output shown live; steps that change files or Phoenix ask first.
 
 ## Getting started
 
@@ -234,7 +262,9 @@ python -m evalkit add-case --failures exp_results/capability-x --suite regressio
   (with the trace or session id and project). Correct `expected`, then remove the mark; `check`
   warns about every case still marked.
 - `--failures` copies a run's failing cases as they are (input, expected, metadata), e.g. to
-  keep a capability failure as a regression case.
+  keep a capability failure as a regression case; `--cases a,b` copies only those of them.
+- Adding cases changes the suite's file, so its next run uses a new Phoenix dataset (the name
+  holds the file's hash): earlier runs stay, but Phoenix only compares runs on one dataset.
 - The cases go to `<evals>/datasets/<suite>.json` (made if missing); a case whose id is there is
   skipped. Traces are read from `--project`, else `PHOENIX_PROJECT_NAME`, else `default`.
 - A project whose traces hold something else sets `[tool.evalkit] from_trace = "module:function"`:

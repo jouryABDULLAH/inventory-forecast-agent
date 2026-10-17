@@ -1,0 +1,38 @@
+<div class="row-flex" style="justify-content: space-between; margin-bottom: 12px">
+  <h2 class="mono" style="margin: 0">{{ case.id }}</h2>
+  {% if case.passed %}<span class="tag pass">passed</span>{% else %}<span class="tag fail">{{ case.attempts }}/{{ case.rows | length }} attempts passed</span>{% endif %}
+</div>
+{% set first = case.rows[0] if case.rows else case.failures[0] %}
+<div class="stack" style="gap: 12px">
+  <div><h3>Input</h3><pre class="block">{{ first.input | pretty }}</pre></div>
+  <div><h3>Expected</h3><pre class="block">{{ first.expected | pretty }}</pre></div>
+  {% for row in case.rows %}
+  <div>
+    <h3>Attempt {{ row.repetition }}{% if row.error %} <span class="tag fail">task error</span>{% endif %}</h3>
+    {% if row.error %}<pre class="block fail">{{ row.error }}</pre>{% endif %}
+    <pre class="block">{{ (row.output.answer if row.output is mapping and "answer" in row.output else row.output) | pretty }}</pre>
+    <div class="stack" style="gap: 6px; margin-top: 8px">
+      {% for evaluation in row.evaluations %}
+      <details>
+        <summary>
+          {% if evaluation.error %}<span class="tag warn">error</span>
+          {% elif evaluation.score is not none and evaluation.score >= 1 %}<span class="tag pass">{{ evaluation.score }}</span>
+          {% elif evaluation.score is none %}<span class="tag neutral">not checked</span>
+          {% else %}<span class="tag fail">{{ evaluation.score }}</span>{% endif %}
+          <strong>{{ evaluation.name }}</strong>
+        </summary>
+        <pre class="block small" style="margin-top: 6px">{{ evaluation.error or evaluation.explanation or "no explanation" }}</pre>
+      </details>
+      {% endfor %}
+    </div>
+  </div>
+  {% endfor %}
+  {% set issues = run.issues.values() | selectattr("case", "equalto", case.id) | list %}
+  {% if issues %}
+  <div><h3>Error analysis</h3>
+    {% for issue in issues %}
+    <div class="banner warn" style="display: block"><span class="mono small">{{ issue.node or issue.span }} · {{ issue.step }} · {{ issue.consistency }}</span><p class="text" style="margin: 6px 0 0">{{ issue.what_went_wrong }}</p></div>
+    {% endfor %}
+  </div>
+  {% endif %}
+</div>
