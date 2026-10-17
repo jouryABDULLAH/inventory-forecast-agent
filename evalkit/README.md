@@ -21,6 +21,75 @@ of an experiment that ran on it.
 
 `run` does the eval run, then failure extraction, then error analysis.
 
+## Getting started
+
+What a first-time user does. Steps marked 🔜 are what list items 1 and 3 would remove.
+
+### Step 1 – Write your cases (one JSON file per suite)
+
+Each case has an `id`, an `input` and an `expected`:
+
+- **`input`**: whatever your agent needs to run the case.
+- **`expected`**: whatever your graders will check, as a JSON object (`{"answer": …}`,
+  `{"label": "refund"}`…). `input` is a JSON object too: Phoenix stores both that way.
+- **Any other key** (`category`, `source`…) is **metadata** automatically. You don't define
+  metadata separately; it's just labels for filtering and reports.
+
+Decide per file whether it's single- or multi-turn:
+
+- **Single-turn:** one message, one reply. `"input": {"message": "كم مبيعات الرياض؟"}`
+- **Multi-turn:** several messages in one conversation.
+  `"input": {"turns": ["hi", "summarize Riyadh", "send it"]}` and
+  `"expected": {"turns": [one expectation per message]}`.
+
+### Step 2 – Write the task: one function that runs your agent on one case
+
+```python
+def task(input):
+    reply = my_agent.invoke(input["message"])
+    return {"answer": reply}          # whatever your graders need to see
+```
+
+For multi-turn, play `input["turns"]` in one conversation and return
+`{"turns": [output per message]}`.
+
+### Step 3 – Write graders: functions that score the output against `expected`
+
+```python
+def answer_correct(output, expected):
+    return float(expected["answer"].lower() in output["answer"].lower())   # 1 = pass
+```
+
+For multi-turn, wrap a single-turn grader with `per_turn(answer_correct)` to grade every
+message.
+
+### Step 4 – Register it 🔜 *(item 3: moves to `pyproject.toml`)*
+
+Today that's a `SUITES` dict in a Python module:
+
+```python
+SUITES = {"regression": {"dataset": "cases.json", "task": task, "evaluators": [answer_correct]}}
+```
+
+plus `[tool.evalkit]` in `pyproject.toml`: `suites`, `prefix`, `entry`, `snapshots`.
+
+### Step 5 – Turn on tracing 🔜 *(item 1: evalkit does it)*
+
+Today you write a `setup()` that sends your agent's traces to Phoenix.
+
+### Step 6 – Run
+
+```
+python -m evalkit run regression
+```
+
+That gives you results, failures, an error report and a versioned snapshot.
+
+So **what you must think about is only steps 1–3**: what goes in, what you expect, and how to
+judge it. Steps 4–5 are wiring that the list removes.
+
+The same steps are in `docs/startup_flow.md`.
+
 ## Project configuration (`pyproject.toml`)
 
 ```toml
@@ -49,9 +118,9 @@ email = "src.prompts.email_prompt:EMAILING_PROMPT"
 SUITES = {
     "regression": {
         "dataset": "path/to/cases.json",   # required: {"cases": [...]}
-        "task": task,                      # required: (input, metadata) -> output dict
-        "evaluators": [grader, ...],       # required: (input, output, expected) -> result
-        "examples": split,                 # optional: case -> (input, expected, metadata)
+        "task": task,                      # required: (input) -> output dict; may also take metadata
+        "evaluators": [grader, ...],       # required: takes any of input, output, expected -> score
+        "examples": split,                 # optional, for cases in another format: case -> (input, expected, metadata)
         "setup": setup,                    # optional: (settings) -> dict for the manifest
         "timeout": 600,                    # optional: seconds per task
         "agent_spec": "path/to/spec.md",   # optional: the agent's intended design, for error analysis
@@ -60,8 +129,9 @@ SUITES = {
 ```
 
 - An evaluator's name in Phoenix is its function name.
-- Without `examples`, a case's `input` becomes `{"input": case["input"]}`, its `expected` is the
-  expected output, and every other key is metadata.
+- Cases follow the schema in Getting started: `input` and `expected` (JSON objects) go to Phoenix
+  as they are, and every other key (`id` included) is metadata. A case that breaks it stops the
+  run with its `id`. `examples` is only for cases kept in another format.
 - `setup` runs before the experiment and receives the `--set` values. Use it to start tracing
   and apply project options; what it returns is saved in `manifest.json`.
 
@@ -75,7 +145,7 @@ expected: {"turns": [expected_1, expected_2, ...]}
 output:   {"turns": [{"answer": "agent reply 1", ...}, ...]}
 ```
 
-Each turn's grader gets `{"input": message, "history": [earlier user/assistant messages]}`.
+Each turn's grader gets `{"message": the turn's user message, "history": [earlier user/assistant messages]}`.
 
 ## Output: `exp_results/<suite>-<name>/`
 

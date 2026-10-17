@@ -17,7 +17,6 @@ DATASETS = "agent_evals/datasets"
 AGENT_SPEC = "agent_evals/agent_spec.md"
 TASK_TIMEOUT_SECONDS = 600  # A turn with analysis and an email draft can take minutes.
 CONVERSATION_TIMEOUT_SECONDS = 3600  # Several such turns.
-METADATA = ("id", "source", "origin", "suite", "category", "grader")
 
 
 def setup(settings):
@@ -26,18 +25,6 @@ def setup(settings):
     os.environ["PROMPT_SOURCE"] = "file"
     setup_tracing()
     return {"prompt_source": "file"}
-
-
-def split_turn(case):
-    inputs = {key: case[key] for key in ("input", "history", "response_language", "state")
-              if key in case}
-    return inputs, case["expected"], {key: case.get(key) for key in METADATA}
-
-
-def split_conversation(case):
-    return ({"turns": [turn["input"] for turn in case["turns"]]},
-            {"turns": [turn["expected"] for turn in case["turns"]]},
-            {key: case.get(key) for key in METADATA})
 
 
 def task(input, metadata):
@@ -62,7 +49,7 @@ GRADERS = [tools_called, answer_correct, route_followed, state_matches]
 
 def single_turn(name, task=task, evaluators=GRADERS):
     return {"dataset": f"{DATASETS}/{name}_dataset.json", "task": task, "evaluators": evaluators,
-            "examples": split_turn, "setup": setup, "timeout": TASK_TIMEOUT_SECONDS,
+            "setup": setup, "timeout": TASK_TIMEOUT_SECONDS,
             "agent_spec": AGENT_SPEC}
 
 
@@ -78,7 +65,6 @@ SUITES = {
         "evaluators": [per_turn(tools_called), per_turn(answer_correct, "conversation_pass"),
                        per_turn(route_followed), per_turn(state_matches),
                        knowledge_retained, requests_completed],
-        "examples": split_conversation,
         "setup": setup,
         "timeout": CONVERSATION_TIMEOUT_SECONDS,
         "agent_spec": AGENT_SPEC,

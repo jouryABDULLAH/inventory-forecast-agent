@@ -39,8 +39,14 @@ def load_suites(settings: dict) -> dict:
 
 
 def default_split(case: dict) -> tuple[dict, dict, dict]:
+    """A case's input and expected as they are (both JSON objects); every other key is
+    metadata."""
+    for key in ("input", "expected"):
+        if not isinstance(case.get(key), dict):
+            raise ValueError(f"case {case.get('id')!r}: {key} must be a JSON object, such as "
+                             f'{{"message": ...}} or {{"answer": ...}}')
     metadata = {key: value for key, value in case.items() if key not in ("input", "expected")}
-    return {"input": case["input"]}, case["expected"], metadata
+    return case["input"], case["expected"], metadata
 
 
 def phoenix_dataset(client: Client, prefix: str, suite_name: str, suite: dict,

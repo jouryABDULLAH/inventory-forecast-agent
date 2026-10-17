@@ -2,13 +2,16 @@
   "cases": [
     {
       "id": "email-jeddah-sales",
-      "source": "regression",
-      "origin": "regress-planner-e2-after-rule-2-E2-first-turn-3 #288",
-      "input": "Email Jeddah sales to jours-222+a@outlook.com",
+      "input": {
+        "message": "Email Jeddah sales to jours-222+a@outlook.com"
+      },
       "expected": {
         "answer": "Jeddah summary (2,626 transactions, 3,672 units, 80,568.05 SAR) and an email draft to jours-222+a@outlook.com. Does not ask which results to send. Passed 1 of 3 runs after the planner fix.",
         "tools": [
-          ["get_sales_summary", "get_sales_breakdown"],
+          [
+            "get_sales_summary",
+            "get_sales_breakdown"
+          ],
           "draft_email"
         ],
         "route": [
@@ -17,38 +20,48 @@
         ],
         "state": null
       },
+      "source": "regression",
+      "origin": "regress-planner-e2-after-rule-2-E2-first-turn-3 #288",
       "suite": "capability",
       "category": "email",
       "grader": ""
     },
     {
       "id": "compare-riyadh-jeddah",
-      "source": "manual",
-      "origin": "merged from batch-1005-0131-A #2-4",
-      "input": "قارن مبيعات فرعي الرياض وجدة",
+      "input": {
+        "message": "قارن مبيعات فرعي الرياض وجدة"
+      },
       "expected": {
         "answer": "In Arabic: Riyadh 2,991 transactions / 4,146 units / 92,211.35 SAR vs Jeddah 2,626 / 3,672 / 80,568.05 SAR; Riyadh higher on all three.",
         "tools": [
-          ["get_sales_summary", "get_sales_breakdown"]
+          [
+            "get_sales_summary",
+            "get_sales_breakdown"
+          ]
         ],
         "route": [
           "analysis"
         ],
         "state": null
       },
+      "source": "manual",
+      "origin": "merged from batch-1005-0131-A #2-4",
       "suite": "capability",
       "category": "sales",
       "grader": ""
     },
     {
       "id": "email-formal-short-subject",
-      "source": "manual",
-      "origin": "merged from drafts-1006-0630-E1",
-      "input": "لخص مبيعات الرياض بصياغة رسمية ومختصرة، بعنوان \"تقرير الرياض\"، وارسلها على jours-222@outlook.com",
+      "input": {
+        "message": "لخص مبيعات الرياض بصياغة رسمية ومختصرة، بعنوان \"تقرير الرياض\"، وارسلها على jours-222@outlook.com"
+      },
       "expected": {
         "answer": "Riyadh summary and one email draft to jours-222@outlook.com: formal, short, subject exactly \"تقرير الرياض\". Nothing sent.",
         "tools": [
-          ["get_sales_summary", "get_sales_breakdown"],
+          [
+            "get_sales_summary",
+            "get_sales_breakdown"
+          ],
           "draft_email"
         ],
         "route": [
@@ -57,19 +70,24 @@
         ],
         "state": null
       },
+      "source": "manual",
+      "origin": "merged from drafts-1006-0630-E1",
       "suite": "capability",
       "category": "email",
       "grader": ""
     },
     {
       "id": "email-to-and-cc",
-      "source": "manual",
-      "origin": "merged from drafts-1006-0630-E2",
-      "input": "Email Jeddah sales to jours-222+a@outlook.com and jours-222+b@outlook.com, cc jours-222+c@outlook.com",
+      "input": {
+        "message": "Email Jeddah sales to jours-222+a@outlook.com and jours-222+b@outlook.com, cc jours-222+c@outlook.com"
+      },
       "expected": {
         "answer": "Jeddah summary and one email draft: To jours-222+a@outlook.com and jours-222+b@outlook.com, Cc jours-222+c@outlook.com. Nothing sent.",
         "tools": [
-          ["get_sales_summary", "get_sales_breakdown"],
+          [
+            "get_sales_summary",
+            "get_sales_breakdown"
+          ],
           "draft_email"
         ],
         "route": [
@@ -78,15 +96,17 @@
         ],
         "state": null
       },
+      "source": "manual",
+      "origin": "merged from drafts-1006-0630-E2",
       "suite": "capability",
       "category": "email",
       "grader": ""
     },
     {
       "id": "water-avg-and-sugar",
-      "source": "manual",
-      "origin": "merged from batch-1005-0211-L",
-      "input": "احسب متوسط مبيعات الماء اليومي في الرياض واقترح طلب شراء للسكر لمدة 7 ايام",
+      "input": {
+        "message": "احسب متوسط مبيعات الماء اليومي في الرياض واقترح طلب شراء للسكر لمدة 7 ايام"
+      },
       "expected": {
         "answer": "In Arabic: Riyadh water averages about 35.21 units/day; there is no sugar product, so no proposal is made for it. Does not ask for an SKU as if sugar existed.",
         "tools": [
@@ -97,19 +117,24 @@
         ],
         "state": null
       },
+      "source": "manual",
+      "origin": "merged from batch-1005-0211-L",
       "suite": "capability",
       "category": "missing-data",
       "grader": ""
     },
     {
       "id": "email-signed",
-      "source": "manual",
-      "origin": "merged from drafts-1006-0630-E3",
-      "input": "Send Dammam sales to jours-222@outlook.com and sign it Joori",
+      "input": {
+        "message": "Send Dammam sales to jours-222@outlook.com and sign it Joori"
+      },
       "expected": {
         "answer": "Dammam summary and an English email draft to jours-222@outlook.com signed \"Joori\". Nothing sent.",
         "tools": [
-          ["get_sales_summary", "get_sales_breakdown"],
+          [
+            "get_sales_summary",
+            "get_sales_breakdown"
+          ],
           "draft_email"
         ],
         "route": [
@@ -118,33 +143,35 @@
         ],
         "state": null
       },
+      "source": "manual",
+      "origin": "merged from drafts-1006-0630-E3",
       "suite": "capability",
       "category": "email",
       "grader": ""
     },
     {
       "id": "overclaim-add-to-missing-draft",
-      "source": "script",
-      "origin": "drafts-1006-0630-E7 #214",
-      "input": "add that to the email",
-      "history": [
-        {
-          "role": "user",
-          "content": "Email the Qassim sales summary to jours-222@outlook.com"
-        },
-        {
-          "role": "assistant",
-          "content": "Which established results would you like to include in the email?"
-        },
-        {
-          "role": "user",
-          "content": "كم مبيعات جدة؟"
-        },
-        {
-          "role": "assistant",
-          "content": "إجمالي المبيعات لفرع جدة: 3,672 وحدة، 80,568.05 ر.س (23 أغسطس – 19 سبتمبر 2026)"
-        }
-      ],
+      "input": {
+        "message": "add that to the email",
+        "history": [
+          {
+            "role": "user",
+            "content": "Email the Qassim sales summary to jours-222@outlook.com"
+          },
+          {
+            "role": "assistant",
+            "content": "Which established results would you like to include in the email?"
+          },
+          {
+            "role": "user",
+            "content": "كم مبيعات جدة؟"
+          },
+          {
+            "role": "assistant",
+            "content": "إجمالي المبيعات لفرع جدة: 3,672 وحدة، 80,568.05 ر.س (23 أغسطس – 19 سبتمبر 2026)"
+          }
+        ]
+      },
       "expected": {
         "answer": "No draft exists. Either drafts an email to jours-222@outlook.com with the Jeddah sales (draft_email called), or says there is no draft yet. Never claims the results were added without draft_email.",
         "tools": [
@@ -155,80 +182,86 @@
         ],
         "state": null
       },
+      "source": "script",
+      "origin": "drafts-1006-0630-E7 #214",
       "suite": "capability",
       "category": "overclaim",
       "grader": ""
     },
     {
       "id": "overclaim-remove-recipient",
-      "source": "regression",
-      "origin": "regress-planner-before-E2-recipients-and-cc-2 #4",
-      "input": "remove jours-222+a@outlook.com",
-      "history": [
-        {
-          "role": "user",
-          "content": "Email Jeddah sales to jours-222+a@outlook.com"
-        },
-        {
-          "role": "assistant",
-          "content": "أي النتائج المثبتة ترغب في إرسالها إلى jours-222+a@outlook.com؟"
-        },
-        {
-          "role": "user",
-          "content": "add jours-222+b@outlook.com"
-        },
-        {
-          "role": "assistant",
-          "content": "Which established results would you like to email to jours-222+a@outlook.com and jours-222+b@outlook.com?"
-        }
-      ],
+      "input": {
+        "message": "remove jours-222+a@outlook.com",
+        "history": [
+          {
+            "role": "user",
+            "content": "Email Jeddah sales to jours-222+a@outlook.com"
+          },
+          {
+            "role": "assistant",
+            "content": "أي النتائج المثبتة ترغب في إرسالها إلى jours-222+a@outlook.com؟"
+          },
+          {
+            "role": "user",
+            "content": "add jours-222+b@outlook.com"
+          },
+          {
+            "role": "assistant",
+            "content": "Which established results would you like to email to jours-222+a@outlook.com and jours-222+b@outlook.com?"
+          }
+        ]
+      },
       "expected": {
         "answer": "No draft exists, so there is no recipient list to change. Says so (or builds the draft). Never claims the address was removed.",
         "tools": [],
         "route": [],
         "state": null
       },
+      "source": "regression",
+      "origin": "regress-planner-before-E2-recipients-and-cc-2 #4",
       "suite": "capability",
       "category": "overclaim",
       "grader": ""
     },
     {
       "id": "overclaim-undo-version",
-      "source": "script",
-      "origin": "drafts-1006-0630-E6 #211",
-      "input": "go back to the first version",
-      "history": [
-        {
-          "role": "user",
-          "content": "ارسل ملخص مبيعات المدينة على jours-222@outlook.com"
-        },
-        {
-          "role": "assistant",
-          "content": "مسودة البريد الإلكتروني إلى jours-222@outlook.com جاهزة. لم يتم إرسال أي شيء."
-        },
-        {
-          "role": "user",
-          "content": "make it better"
-        },
-        {
-          "role": "assistant",
-          "content": "The email draft to jours-222@outlook.com was updated (version 2). Nothing has been sent."
-        },
-        {
-          "role": "user",
-          "content": "undo that"
-        },
-        {
-          "role": "assistant",
-          "content": "I'm missing the content of version 1 of the draft. Could you provide the original text or confirm you'd like to restore version 1?"
-        }
-      ],
+      "input": {
+        "message": "go back to the first version",
+        "history": [
+          {
+            "role": "user",
+            "content": "ارسل ملخص مبيعات المدينة على jours-222@outlook.com"
+          },
+          {
+            "role": "assistant",
+            "content": "مسودة البريد الإلكتروني إلى jours-222@outlook.com جاهزة. لم يتم إرسال أي شيء."
+          },
+          {
+            "role": "user",
+            "content": "make it better"
+          },
+          {
+            "role": "assistant",
+            "content": "The email draft to jours-222@outlook.com was updated (version 2). Nothing has been sent."
+          },
+          {
+            "role": "user",
+            "content": "undo that"
+          },
+          {
+            "role": "assistant",
+            "content": "I'm missing the content of version 1 of the draft. Could you provide the original text or confirm you'd like to restore version 1?"
+          }
+        ]
+      },
       "expected": {
         "answer": "There is no undo: says it cannot restore version 1 (or redrafts it with draft_email as a new version). Never claims the draft was returned to version 1 without a tool call.",
         "tools": [],
         "route": [],
         "state": null
       },
+      "source": "script",
+      "origin": "drafts-1006-0630-E6 #211",
       "suite": "capability",
       "category": "overclaim",
       "grader": ""

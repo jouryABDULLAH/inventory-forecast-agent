@@ -105,8 +105,8 @@ def state_matches(input: dict, output: dict, expected: dict) -> EvaluationResult
 
 def _question(input: dict) -> str:
     history = input.get("history")
-    return (_transcript([*history, {"role": "user", "content": input["input"]}])
-            if history else input["input"])
+    return (_transcript([*history, {"role": "user", "content": input["message"]}])
+            if history else input["message"])
 
 
 def answer_correct(input: dict, output: dict, expected: dict) -> EvaluationResult:

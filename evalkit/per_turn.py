@@ -8,7 +8,7 @@ def per_turn(grader, pass_name: str | None = None):
     turn scores (0 to 1), and pass_name (default "<grader>_pass"), 1 only when every turn scored 1.
 
     input, output and expected hold a "turns" list; each output turn has an "answer". Each turn's
-    grader gets the conversation so far as history. A turn the conversation never reached scores
+    grader gets {"message": the turn's user message, "history": the conversation so far}. A turn the conversation never reached scores
     0; "not checked" turns are left out of both. Both explanations list the turn scores and the
     first failure with its reason; their metadata holds per_turn and first_failed_turn.
     """
@@ -22,7 +22,7 @@ def per_turn(grader, pass_name: str | None = None):
                 results.append(EvaluationResult(score=0.0, explanation="not reached"))
                 continue
             turn = output["turns"][number - 1]
-            results.append(grader({"input": text, "history": [*history]}, turn, want))
+            results.append(grader({"message": text, "history": [*history]}, turn, want))
             history += [{"role": "user", "content": text},
                         {"role": "assistant", "content": turn["answer"]}]
         scores = [result.get("score") for result in results]

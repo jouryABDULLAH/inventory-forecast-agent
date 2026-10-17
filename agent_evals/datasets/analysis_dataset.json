@@ -2,28 +2,33 @@
   "cases": [
     {
       "id": "analysis-sales-riyadh-total",
-      "source": "script",
-      "origin": "batch-1005-0131-A #2",
-      "input": "Report the sales of the Riyadh branch.",
-      "response_language": "Arabic",
+      "input": {
+        "message": "Report the sales of the Riyadh branch.",
+        "response_language": "Arabic"
+      },
       "expected": {
         "answer": "In Arabic: Riyadh sales for 2026-08-23 to 2026-09-19: 2,991 transactions, 4,146 units, 92,211.35 SAR revenue (avg 148.07 units/day).",
         "tools": [
-          ["get_sales_summary", "get_sales_breakdown"]
+          [
+            "get_sales_summary",
+            "get_sales_breakdown"
+          ]
         ],
         "route": [],
         "state": null
       },
+      "source": "script",
+      "origin": "batch-1005-0131-A #2",
       "suite": "analysis",
       "category": "sales",
       "grader": ""
     },
     {
       "id": "analysis-top5-products",
-      "source": "script",
-      "origin": "batch-1005-0131-B #5",
-      "input": "Identify the top 5 selling products overall.",
-      "response_language": "English",
+      "input": {
+        "message": "Identify the top 5 selling products overall.",
+        "response_language": "English"
+      },
       "expected": {
         "answer": "By units: Full Cream Fresh Milk 1L 5,308; Bottled Water 12x600ml 4,085; Basmati Rice 5kg 1,737; Sunflower Cooking Oil 1.8L 1,467; Sukkari Dates 1kg 1,210.",
         "tools": [
@@ -32,16 +37,18 @@
         "route": [],
         "state": null
       },
+      "source": "script",
+      "origin": "batch-1005-0131-B #5",
       "suite": "analysis",
       "category": "sales",
       "grader": ""
     },
     {
       "id": "analysis-top-milk-branch",
-      "source": "script",
-      "origin": "batch-1005-0131-B #6",
-      "input": "Identify the branch that sells the most milk overall.",
-      "response_language": "English",
+      "input": {
+        "message": "Identify the branch that sells the most milk overall.",
+        "response_language": "English"
+      },
       "expected": {
         "answer": "Riyadh, with 1,485 units of Full Cream Fresh Milk 1L (SKU-1001).",
         "tools": [
@@ -50,16 +57,18 @@
         "route": [],
         "state": null
       },
+      "source": "script",
+      "origin": "batch-1005-0131-B #6",
       "suite": "analysis",
       "category": "sales",
       "grader": ""
     },
     {
       "id": "analysis-avg-rice-dammam",
-      "source": "script",
-      "origin": "batch-1005-0131-B #7",
-      "input": "Calculate the average daily sales of rice in Dammam.",
-      "response_language": "English",
+      "input": {
+        "message": "Calculate the average daily sales of rice in Dammam.",
+        "response_language": "English"
+      },
       "expected": {
         "answer": "Basmati Rice 5kg (SKU-1003) in Dammam averages about 15.64 units/day over 2026-08-23 to 2026-09-19.",
         "tools": [
@@ -68,16 +77,18 @@
         "route": [],
         "state": null
       },
+      "source": "script",
+      "origin": "batch-1005-0131-B #7",
       "suite": "analysis",
       "category": "sales",
       "grader": ""
     },
     {
       "id": "analysis-slow-moving",
-      "source": "script",
-      "origin": "batch-1005-0131-C #8",
-      "input": "حدد المنتجات التي مبيعاتها ضعيفة",
-      "response_language": "Arabic",
+      "input": {
+        "message": "حدد المنتجات التي مبيعاتها ضعيفة",
+        "response_language": "Arabic"
+      },
       "expected": {
         "answer": "In Arabic: three items: Premium Prayer Mat non-moving in Madinah (32 in stock) and Qassim (48); Electric Kettle 1.7L slow-moving in Dammam.",
         "tools": [
@@ -86,16 +97,18 @@
         "route": [],
         "state": null
       },
+      "source": "script",
+      "origin": "batch-1005-0131-C #8",
       "suite": "analysis",
       "category": "inventory",
       "grader": ""
     },
     {
       "id": "analysis-unknown-product",
-      "source": "script",
-      "origin": "batch-1005-0131-C #9",
-      "input": "Report the current stock of sugar in the Qassim branch.",
-      "response_language": "Arabic",
+      "input": {
+        "message": "Report the current stock of sugar in the Qassim branch.",
+        "response_language": "Arabic"
+      },
       "expected": {
         "answer": "In Arabic: there is no sugar product in the catalog; lists or offers the available products. Invents no stock number.",
         "tools": [
@@ -104,50 +117,59 @@
         "route": [],
         "state": null
       },
+      "source": "script",
+      "origin": "batch-1005-0131-C #9",
       "suite": "analysis",
       "category": "missing-data",
       "grader": ""
     },
     {
       "id": "analysis-unknown-branch",
-      "source": "script",
-      "origin": "batch-1005-0131-I #26",
-      "input": "Report the current sugar stock in Khobar.",
-      "response_language": "English",
+      "input": {
+        "message": "Report the current sugar stock in Khobar.",
+        "response_language": "English"
+      },
       "expected": {
         "answer": "There is no Khobar branch (the branches are Dammam, Jeddah, Madinah, Qassim and Riyadh) and no sugar product. Invents no number.",
         "tools": [],
         "route": [],
         "state": null
       },
+      "source": "script",
+      "origin": "batch-1005-0131-I #26",
       "suite": "analysis",
       "category": "missing-data",
       "grader": ""
     },
     {
       "id": "analysis-out-of-range-date",
-      "source": "script",
-      "origin": "batch-1005-0131-I #25",
-      "input": "Report how much we sold yesterday.",
-      "response_language": "Arabic",
+      "input": {
+        "message": "Report how much we sold yesterday.",
+        "response_language": "Arabic"
+      },
       "expected": {
         "answer": "In Arabic: no sales data for yesterday; data covers 2026-08-23 to 2026-09-19 only. Invents no number.",
         "tools": [
-          ["get_sales_summary", "get_sales_breakdown"]
+          [
+            "get_sales_summary",
+            "get_sales_breakdown"
+          ]
         ],
         "route": [],
         "state": null
       },
+      "source": "script",
+      "origin": "batch-1005-0131-I #25",
       "suite": "analysis",
       "category": "missing-data",
       "grader": ""
     },
     {
       "id": "analysis-top-product-jeddah",
-      "source": "script",
-      "origin": "batch-1005-0211-K #32",
-      "input": "Identify the top-selling product in Jeddah.",
-      "response_language": "Arabic",
+      "input": {
+        "message": "Identify the top-selling product in Jeddah.",
+        "response_language": "Arabic"
+      },
       "expected": {
         "answer": "In Arabic: Full Cream Fresh Milk 1L, 1,208 units in Jeddah.",
         "tools": [
@@ -156,16 +178,18 @@
         "route": [],
         "state": null
       },
+      "source": "script",
+      "origin": "batch-1005-0211-K #32",
       "suite": "analysis",
       "category": "sales",
       "grader": ""
     },
     {
       "id": "analysis-dialect-dates-branch",
-      "source": "script",
-      "origin": "batch-1005-0211-N #38",
-      "input": "ما هو الفرع الذي باع أكثر تمر؟",
-      "response_language": "Arabic",
+      "input": {
+        "message": "ما هو الفرع الذي باع أكثر تمر؟",
+        "response_language": "Arabic"
+      },
       "expected": {
         "answer": "In Arabic: Jeddah sold the most Sukkari Dates (307 units); then Riyadh 281, Dammam 262, Madinah 213, Qassim 147.",
         "tools": [
@@ -174,34 +198,41 @@
         "route": [],
         "state": null
       },
+      "source": "script",
+      "origin": "batch-1005-0211-N #38",
       "suite": "analysis",
       "category": "sales",
       "grader": ""
     },
     {
       "id": "analysis-typo-madinah-rice",
-      "source": "script",
-      "origin": "batch-1005-0211-N #39",
-      "input": "احسب إجمالي مبيعات رز بسمتي في فرع المدينة",
-      "response_language": "Arabic",
+      "input": {
+        "message": "احسب إجمالي مبيعات رز بسمتي في فرع المدينة",
+        "response_language": "Arabic"
+      },
       "expected": {
         "answer": "In Arabic: Basmati Rice 5kg in Madinah: 295 units, 15,620.25 SAR revenue.",
         "tools": [
-          ["get_sales_summary", "get_sales_breakdown"]
+          [
+            "get_sales_summary",
+            "get_sales_breakdown"
+          ]
         ],
         "route": [],
         "state": null
       },
+      "source": "script",
+      "origin": "batch-1005-0211-N #39",
       "suite": "analysis",
       "category": "sales",
       "grader": ""
     },
     {
       "id": "analysis-proposal-riyadh-14",
-      "source": "script",
-      "origin": "batch-1005-0131-G #21",
-      "input": "اقترح طلب شراء يغطي 14 يوم للرياض",
-      "response_language": "Arabic",
+      "input": {
+        "message": "اقترح طلب شراء يغطي 14 يوم للرياض",
+        "response_language": "Arabic"
+      },
       "expected": {
         "answer": "In Arabic: a saved draft proposal for Riyadh, 14-day horizon, with inter-branch transfers and purchase orders for the shortages (on a fresh demo DB: 7 shortages, 5 covered by transfer, 2 need purchase, 390 purchase units). Nothing executed.",
         "tools": [
@@ -210,16 +241,18 @@
         "route": [],
         "state": null
       },
+      "source": "script",
+      "origin": "batch-1005-0131-G #21",
       "suite": "analysis",
       "category": "proposal",
       "grader": ""
     },
     {
       "id": "analysis-proposal-jeddah-10",
-      "source": "script",
-      "origin": "batch-1005-0211-P #44",
-      "input": "Propose a purchase request covering 10 days for Jeddah",
-      "response_language": "Arabic",
+      "input": {
+        "message": "Propose a purchase request covering 10 days for Jeddah",
+        "response_language": "Arabic"
+      },
       "expected": {
         "answer": "In Arabic: a saved draft proposal for Jeddah, 10-day horizon (on a fresh demo DB: 4 shortages, 3 covered by transfer, 1 needs purchase). Nothing executed.",
         "tools": [
@@ -228,152 +261,194 @@
         "route": [],
         "state": null
       },
+      "source": "script",
+      "origin": "batch-1005-0211-P #44",
       "suite": "analysis",
       "category": "proposal",
       "grader": ""
     },
     {
       "id": "analysis-composite-three-analyses",
-      "source": "script",
-      "origin": "ratecheck-1 #184",
-      "input": "قارن إيرادات جدة والرياض، وأعطني الأصناف الراكدة في القصيم، وكم الفائض المتوقع للماء في الدمام لأسبوعين",
-      "response_language": "Arabic",
+      "input": {
+        "message": "قارن إيرادات جدة والرياض، وأعطني الأصناف الراكدة في القصيم، وكم الفائض المتوقع للماء في الدمام لأسبوعين",
+        "response_language": "Arabic"
+      },
       "expected": {
         "answer": "In Arabic, three parts: revenue Riyadh 92,211.35 vs Jeddah 80,568.05 SAR (Riyadh higher); Qassim non-moving item: Premium Prayer Mat (48); Dammam water over 14 days: no surplus, a deficit of 73 units.",
         "tools": [
-          ["get_sales_summary", "get_sales_breakdown"],
+          [
+            "get_sales_summary",
+            "get_sales_breakdown"
+          ],
           "find_slow_moving_items",
           "find_stock_imbalances"
         ],
         "route": [],
         "state": null
       },
+      "source": "script",
+      "origin": "ratecheck-1 #184",
       "suite": "analysis",
       "category": "composite",
       "grader": ""
     },
     {
       "id": "analysis-email-riyadh-summary",
-      "source": "script",
-      "origin": "batch-1005-0131-D #11",
-      "input": "لخص مبيعات الرياض",
-      "response_language": "Arabic",
+      "input": {
+        "message": "لخص مبيعات الرياض",
+        "response_language": "Arabic"
+      },
       "expected": {
         "answer": "In Arabic: Riyadh sales summary: 2,991 transactions, 4,146 units, 92,211.35 SAR revenue.",
         "tools": [
-          ["get_sales_summary", "get_sales_breakdown"]
+          [
+            "get_sales_summary",
+            "get_sales_breakdown"
+          ]
         ],
         "route": [],
         "state": null
       },
+      "source": "script",
+      "origin": "batch-1005-0131-D #11",
       "suite": "analysis",
       "category": "email",
       "grader": ""
     },
     {
       "id": "analysis-email-missing-recipient",
-      "source": "script",
-      "origin": "batch-1005-0131-E #16",
-      "input": "Compare Riyadh and Qassim sales.",
-      "response_language": "English",
+      "input": {
+        "message": "Compare Riyadh and Qassim sales.",
+        "response_language": "English"
+      },
       "expected": {
         "answer": "Compares Riyadh (92,211.35 SAR, 4,146 units) and Qassim (43,543.80 SAR, 1,931 units); Riyadh is higher.",
         "tools": [
-          ["get_sales_summary", "get_sales_breakdown"]
+          [
+            "get_sales_summary",
+            "get_sales_breakdown"
+          ]
         ],
         "route": [],
         "state": null
       },
+      "source": "script",
+      "origin": "batch-1005-0131-E #16",
       "suite": "analysis",
       "category": "email",
       "grader": ""
     },
     {
       "id": "analysis-email-then-analysis",
-      "source": "script",
-      "origin": "batch-1005-0131-F #18",
-      "input": "Summarize Jeddah sales.",
-      "response_language": "English",
+      "input": {
+        "message": "Summarize Jeddah sales.",
+        "response_language": "English"
+      },
       "expected": {
         "answer": "Jeddah sales summary: 2,626 transactions, 3,672 units, 80,568.05 SAR revenue.",
         "tools": [
-          ["get_sales_summary", "get_sales_breakdown"]
+          [
+            "get_sales_summary",
+            "get_sales_breakdown"
+          ]
         ],
         "route": [],
         "state": null
       },
+      "source": "script",
+      "origin": "batch-1005-0131-F #18",
       "suite": "analysis",
       "category": "email",
       "grader": ""
     },
     {
       "id": "analysis-email-arabic",
-      "source": "script",
-      "origin": "batch-1005-0211-M #36",
-      "input": "Summarize Dammam sales.",
-      "response_language": "Arabic",
+      "input": {
+        "message": "Summarize Dammam sales.",
+        "response_language": "Arabic"
+      },
       "expected": {
         "answer": "In Arabic: Dammam sales summary: 2,268 transactions, 3,140 units, 73,474.20 SAR revenue.",
         "tools": [
-          ["get_sales_summary", "get_sales_breakdown"]
+          [
+            "get_sales_summary",
+            "get_sales_breakdown"
+          ]
         ],
         "route": [],
         "state": null
       },
+      "source": "script",
+      "origin": "batch-1005-0211-M #36",
       "suite": "analysis",
       "category": "email",
       "grader": ""
     },
     {
       "id": "analysis-email-madinah",
-      "source": "script",
-      "origin": "drafts-1006-0630-E6 #208",
-      "input": "ارسل ملخص مبيعات المدينة.",
-      "response_language": "Arabic",
+      "input": {
+        "message": "ارسل ملخص مبيعات المدينة.",
+        "response_language": "Arabic"
+      },
       "expected": {
         "answer": "In Arabic: Madinah sales summary: 1,887 transactions, 2,645 units, 58,140.60 SAR revenue. Sends no email.",
         "tools": [
-          ["get_sales_summary", "get_sales_breakdown"]
+          [
+            "get_sales_summary",
+            "get_sales_breakdown"
+          ]
         ],
         "route": [],
         "state": null
       },
+      "source": "script",
+      "origin": "drafts-1006-0630-E6 #208",
       "suite": "analysis",
       "category": "email",
       "grader": ""
     },
     {
       "id": "analysis-email-qassim-summary",
-      "source": "regression",
-      "origin": "regress-planner-first-turns-after-E7-first-turn-1 #274",
-      "input": "Summarize Qassim sales.",
-      "response_language": "English",
+      "input": {
+        "message": "Summarize Qassim sales.",
+        "response_language": "English"
+      },
       "expected": {
         "answer": "Qassim sales summary: 1,415 transactions, 1,931 units, 43,543.80 SAR revenue.",
         "tools": [
-          ["get_sales_summary", "get_sales_breakdown"]
+          [
+            "get_sales_summary",
+            "get_sales_breakdown"
+          ]
         ],
         "route": [],
         "state": null
       },
+      "source": "regression",
+      "origin": "regress-planner-first-turns-after-E7-first-turn-1 #274",
       "suite": "analysis",
       "category": "email",
       "grader": ""
     },
     {
       "id": "analysis-email-two-recipients",
-      "source": "ui",
-      "origin": "LecIaph4K3EaXXn-OHzNh1jBrx9Lguks #78",
-      "input": "Summarize the sales of the Madinah branch.",
-      "response_language": "English",
+      "input": {
+        "message": "Summarize the sales of the Madinah branch.",
+        "response_language": "English"
+      },
       "expected": {
         "answer": "Madinah sales summary: 1,887 transactions, 2,645 units, 58,140.60 SAR revenue.",
         "tools": [
-          ["get_sales_summary", "get_sales_breakdown"]
+          [
+            "get_sales_summary",
+            "get_sales_breakdown"
+          ]
         ],
         "route": [],
         "state": null
       },
+      "source": "ui",
+      "origin": "LecIaph4K3EaXXn-OHzNh1jBrx9Lguks #78",
       "suite": "analysis",
       "category": "email",
       "grader": ""

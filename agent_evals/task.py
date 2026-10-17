@@ -30,7 +30,7 @@ def _graph():
 
 def run_task(input: dict, case_id: str = "case", thread_id: str | None = None) -> dict:
     """input: {
-        "input": user message, 
+        "message": user message,
         "history": optional earlier [
             {"role", "content"}
         ]
@@ -48,8 +48,8 @@ def run_task(input: dict, case_id: str = "case", thread_id: str | None = None) -
     # The same session and case tags for every tracing backend.
     with using_attributes(session_id=thread_id, metadata={"case_id": case_id, **prompt_versions()},
                           tags=["eval"]):
-        result = record_turn(_graph(), {"messages": [*history, HumanMessage(input["input"])]},
-                             config, user_text=input["input"], source="eval")
+        result = record_turn(_graph(), {"messages": [*history, HumanMessage(input["message"])]},
+                             config, user_text=input["message"], source="eval")
     with closing(connect()) as connection:
         tools = [tool for (tool,) in connection.execute(
             "SELECT tool FROM tool_calls WHERE turn_id = ? ORDER BY id", (result["turn_id"],))]
@@ -64,7 +64,7 @@ def run_task(input: dict, case_id: str = "case", thread_id: str | None = None) -
 
 def run_in_context(input: dict, case_id: str = "case") -> dict:
     """input: {
-        "input": user message,
+        "message": user message,
         "history": the thread's earlier [{"role", "content"}],
         "state": the thread's other graph state fields
     }.
@@ -79,7 +79,7 @@ def run_in_context(input: dict, case_id: str = "case") -> dict:
         graph.update_state(config, {"messages": [
             HumanMessage(m["content"]) if m["role"] == "user" else AIMessage(m["content"])
             for m in input["history"]], **input["state"]}, as_node="chatting")
-    output = run_task({"input": input["input"]}, case_id, thread_id)
+    output = run_task({"message": input["message"]}, case_id, thread_id)
     state = graph.get_state(config).values
     return {**output, "state": {key: value for key, value in state.items() if key != "messages"}}
 
@@ -92,7 +92,7 @@ def run_conversation(turns: list[str], case_id: str = "case") -> list[dict]:
     thread_id = f"eval-{case_id}-{uuid4().hex[:8]}"
     outputs = []
     for text in turns:
-        output = run_task({"input": text}, case_id, thread_id)
+        output = run_task({"message": text}, case_id, thread_id)
         outputs.append({key: value for key, value in output.items() if key != "messages"})
         if output["paused"]:
             break
@@ -105,12 +105,12 @@ def _analysis():
 
 
 def run_analysis(input: dict, case_id: str = "case") -> dict:
-    """input: {"input": the step instruction, "response_language": "Arabic" or "English"}.
+    """input: {"message": the step instruction, "response_language": "Arabic" or "English"}.
 
     Calls the analysis agent alone, as the graph's first step with no earlier results.
     Not saved to data/runs.sqlite3 (that file records whole turns); Phoenix still traces it.
     """
-    instruction, language = input["input"], input["response_language"]
+    instruction, language = input["message"], input["response_language"]
     # Same two messages as src.graph._specialist_messages builds for analysis; keep in sync.
     context = {
         "task": {"request": instruction, "context": "", "email_requested": False,

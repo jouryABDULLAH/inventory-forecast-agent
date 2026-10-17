@@ -43,29 +43,28 @@ def main():
         if index:
             time.sleep(PAUSE_SECONDS)
         history, state = [], {}
-        turns = conversation["turns"]
-        for number, turn in enumerate(turns, start=1):
+        turns = list(zip(conversation["input"]["turns"], conversation["expected"]["turns"],
+                         conversation["turn_origins"]))
+        for number, (message, expected, origin) in enumerate(turns, start=1):
             if number > 1:
                 cases.append({
                     "id": f"{conversation['id']}-t{number}",
+                    "input": {"message": message, "history": history, "state": state},
+                    "expected": expected,
                     "conversation": conversation["id"],
                     "turn": number,
                     "source": conversation["source"],
-                    "origin": turn.get("origin"),
-                    "history": history,
-                    "state": state,
-                    "input": turn["input"],
-                    "expected": turn["expected"],
+                    "origin": origin,
                     "suite": "multi_turn_context",
                     "category": conversation["category"],
                     "grader": conversation["grader"],
                 })
             if number == len(turns):
                 break
-            input = {"input": turn["input"], "history": history, "state": state}
+            input = {"message": message, "history": history, "state": state}
             for attempt in range(1, ATTEMPTS + 1):
                 output = run_in_context(input, case_id=conversation["id"])
-                if passed(input, output, turn["expected"]):
+                if passed(input, output, expected):
                     break
                 print(f"{conversation['id']} t{number}: attempt {attempt} failed")
             else:
@@ -78,7 +77,8 @@ def main():
         path.write_text(
             json.dumps({"cases": cases}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     missing = sorted({f"{c['id']}-t{number}" for c in conversations
-                      for number in range(2, len(c["turns"]) + 1)} - {case["id"] for case in cases})
+                      for number in range(2, len(c["input"]["turns"]) + 1)}
+                     - {case["id"] for case in cases})
     print(f"{len(cases)} cases; no context for {len(missing)}: {missing}")
 
 
