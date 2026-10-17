@@ -86,11 +86,13 @@ def secret(path: str) -> bool:
 
 def tracked_files(project: dict) -> list[str]:
     """The project's file paths git tracks or would track (nothing it ignores), minus
-    secret-looking files and evalkit's own outputs (snapshots, exp_results)."""
+    secret-looking files, evalkit's own outputs (snapshots, exp_results) and Python's cache files
+    (__pycache__, *.pyc), which importing the agent creates when .gitignore doesn't list them."""
     own = (Path(project.get("snapshots", ".evalkit")).as_posix() + "/", "exp_results/")
     listed = git("ls-files", "--cached", "--others", "--exclude-standard").splitlines()
     return sorted(path for path in listed
-                  if path and not secret(path) and not path.startswith(own))
+                  if path and not secret(path) and not path.startswith(own)
+                  and "__pycache__/" not in f"/{path}" and not path.endswith((".pyc", ".pyo")))
 
 
 def calls(path: str, names: set[str]) -> bool:

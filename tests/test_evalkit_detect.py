@@ -99,7 +99,8 @@ def test_src_layout_is_followed_and_roots_suggested(repo, capsys):
 def test_secret_and_own_outputs_are_left_out(repo):
     write({".env": "KEY=1\n", "app/api_token.py": "", "certs/server.pem": "", "app/agent.py": "",
            "snaps/detection.json": "{}", "exp_results/run/manifest.json": "{}",
-           "ignored/notes.py": "", ".gitignore": "ignored/\n"})
+           "ignored/notes.py": "", ".gitignore": "ignored/\n",
+           "app/__pycache__/agent.cpython-312.pyc": "", "__pycache__/x.pyc": "", "old.pyc": ""})
     assert tracked_files(repo) == [".gitignore", "app/agent.py", "pyproject.toml"]
     assert secret("config/credentials.json") and not secret("app/graph.py")
 

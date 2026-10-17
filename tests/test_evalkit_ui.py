@@ -40,7 +40,6 @@ def project(tmp_path, monkeypatch):
     monkeypatch.delitem(sys.modules, f"{EVALS}.task", raising=False)
     monkeypatch.delitem(sys.modules, EVALS, raising=False)
     subprocess.run(["git", "init", "-q"], check=True)
-    Path(".gitignore").write_text("__pycache__/\n", encoding="utf-8")
     Path("pyproject.toml").write_text(
         f'[project]\nname = "shop"\n\n[tool.evalkit]\nevals = "{EVALS}"\nsnapshots = "snaps"\n'
         f'entry = "agent.py"\ngraders = ["correctness", "tools_called"]\n', encoding="utf-8")
@@ -229,6 +228,16 @@ def test_version_actions_build_their_commands(client):
     assert [commands[0] for _, commands in client.started] == [
         ["restore", "abc123", "--prompts"], ["restore", "abc123"],
         ["promote", "latest", "--prompt", "chatting"], ["pull", "chatting"], ["scan"]]
+
+
+def test_suggested_excludes_start_unticked(client, monkeypatch):
+    from evalkit.ui import setup
+    found = {"why": "asked for", "current": "agent.py", "options": [("agent.py", "builds it",
+             "found")], "notes": [], "roots_needed": False, "files": [],
+             "excludes": [{"pattern": "state.py", "reason": "storage"}]}
+    monkeypatch.setattr(setup.detect, "suggest", lambda project, why: found)
+    page = client.post("/detect/suggest").text
+    assert 'name="exclude" value="state.py">' in page
 
 
 def test_destructive_buttons_ask_first(client):

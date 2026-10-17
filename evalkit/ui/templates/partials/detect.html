@@ -23,9 +23,10 @@
       {% if found.excludes %}
       <div>
         <h3>Leave these out of the agent's files?</h3>
+        <p class="muted small" style="margin-top: -4px">Suggested by the LLM; tick only files that aren't part of the agent.</p>
         {% for item in found.excludes %}
         <label class="row-flex" style="align-items: flex-start">
-          <input type="checkbox" name="exclude" value="{{ item.pattern }}" checked>
+          <input type="checkbox" name="exclude" value="{{ item.pattern }}">
           <span><code>{{ item.pattern }}</code><br><span class="muted small">{{ item.reason }}</span></span>
         </label>
         {% endfor %}
