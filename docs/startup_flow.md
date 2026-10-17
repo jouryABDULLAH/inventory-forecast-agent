@@ -40,6 +40,10 @@ def answer_correct(output, expected):
 For multi-turn, wrap a single-turn grader with `per_turn(answer_correct)` to grade every
 message.
 
+Or start with evalkit's built-in graders, which work for any agent: `correctness` and
+`hallucination` (Phoenix's LLM judges against `expected["answer"]`) and `tools_called` (against
+`expected["tools"]`, with the task returning `output["tools"]`): `from evalkit.graders import …`.
+
 ## Step 4 – Register it 🔜 *(item 3: moves to `pyproject.toml`)*
 
 Today that's a `SUITES` dict in a Python module:

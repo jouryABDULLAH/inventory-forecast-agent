@@ -64,6 +64,10 @@ def answer_correct(output, expected):
 For multi-turn, wrap a single-turn grader with `per_turn(answer_correct)` to grade every
 message.
 
+Or start with evalkit's built-in graders, which work for any agent: `correctness` and
+`hallucination` (Phoenix's LLM judges against `expected["answer"]`) and `tools_called` (against
+`expected["tools"]`, with the task returning `output["tools"]`): `from evalkit.graders import …`.
+
 ### Step 4 – Register it 🔜 *(item 3: moves to `pyproject.toml`)*
 
 Today that's a `SUITES` dict in a Python module:
@@ -141,6 +145,30 @@ SUITES = {
 - `setup` runs before the experiment and receives the `--set` values. Use it to apply project
   options; what it returns is saved in `manifest.json`. Tracing is started by evalkit (see
   `tracing`).
+
+## Built-in graders: `evalkit.graders`
+
+```python
+from evalkit.graders import correctness, hallucination, tools_called
+SUITES = {"regression": {"dataset": "cases.json", "task": task,
+                         "evaluators": [correctness, hallucination, tools_called]}}
+```
+
+| Grader | Checks | Needs in `expected` | 1 means |
+|---|---|---|---|
+| `correctness` | Phoenix's QA judge: the answer is correct against the reference | `answer` | correct |
+| `hallucination` | Phoenix's hallucination judge: the answer is supported by the reference | `context`, else `answer` | factual |
+| `tools_called` | every expected tool is in the task's `output["tools"]`; a list item means any one of those tools | `tools` | none missing |
+
+- The question is `input["message"]` (else the whole input as JSON), the answer
+  `output["answer"]` (else the whole output). A case without the needed `expected` key is "not
+  checked".
+- `correctness` and `hallucination` use Phoenix's classic templates (`QA_PROMPT_TEMPLATE`,
+  `HALLUCINATION_PROMPT_TEMPLATE` with `llm_classify`), which read a plain-text label, so any chat
+  model works. The judge is `[tool.evalkit] model` through `LITELLM_BASE_URL` (+ `/openai/v1`)
+  and `LITELLM_API_KEY`, the same as error analysis.
+- `tools_called` needs the task to return the tools it called as `output["tools"]`.
+- All three work with `per_turn` for multi-turn suites. Your own graders sit next to them.
 
 ## Multi-turn grading: `evalkit.per_turn.per_turn(grader, pass_name=None)`
 
