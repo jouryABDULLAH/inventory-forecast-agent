@@ -58,8 +58,12 @@ def load_suites(project: dict) -> dict:
     suites = {}
     for path in sorted((folder / "datasets").glob("*.json")):
         settings = configured.get(path.stem, {})
-        cases = json.loads(path.read_text(encoding="utf-8"))["cases"]
-        multi_turn = bool(cases) and "turns" in (cases[0].get("input") or {})
+        try:
+            cases = json.loads(path.read_text(encoding="utf-8"))["cases"]
+        except (json.JSONDecodeError, KeyError, TypeError):
+            cases = []
+        first = cases[0] if isinstance(cases, list) and cases else {}
+        multi_turn = isinstance(first, dict) and "turns" in (first.get("input") or {})
         names = settings.get("graders", project.get("graders"))
         graders = [resolve(name) for name in names or DEFAULT_GRADERS]
         suite = {
@@ -162,6 +166,13 @@ def run(suite_name: str, *, repetitions: int = 1, name: str | None = None, dry_r
     if project.get("tracing", True):
         from phoenix.otel import register
         register(auto_instrument=True, verbose=False)
+    from evalkit.check import check, describe
+    report = check(project, [suite_name])
+    if report[suite_name]["errors"]:
+        raise ValueError(f"fix the cases first (python -m evalkit check {suite_name}):\n"
+                         + describe(report))
+    for warning in report[suite_name]["warnings"]:
+        print(f"warning: {warning}")
     if suite["default_graders"]:
         print(f"suite {suite_name}: no graders listed, so the built-in "
               f"{', '.join(DEFAULT_GRADERS)} run; list your own in "

@@ -4,6 +4,7 @@
                           [--set KEY=VALUE ...]
     python -m evalkit fetch <experiment-id>
     python -m evalkit grade <experiment-id or run folder> [--graders NAME,...]
+    python -m evalkit check [suite ...]
     python -m evalkit failures <run folder>
     python -m evalkit analyze <run folder>
     python -m evalkit scan
@@ -56,6 +57,8 @@ def main(argv=None):
     run_parser.add_argument("--set", action="append", default=[], metavar="KEY=VALUE")
     fetch_parser = commands.add_parser("fetch", help="Save an existing experiment as a run folder")
     fetch_parser.add_argument("experiment_id")
+    check_parser = commands.add_parser("check", help="Check the suites' case files")
+    check_parser.add_argument("suites", nargs="*", metavar="suite")
     grade_parser = commands.add_parser("grade", help="Re-grade an experiment's stored outputs")
     grade_parser.add_argument("reference", metavar="experiment-or-folder")
     grade_parser.add_argument("--graders", metavar="NAME,...",
@@ -89,6 +92,15 @@ def main(argv=None):
         from evalkit.run import fetch
         print(f"results: {fetch(args.experiment_id)}")
         return
+    if args.command == "check":
+        from evalkit.check import check, describe
+        from evalkit.run import config
+        try:
+            results = check(config(), args.suites)
+        except ValueError as error:
+            sys.exit(str(error))
+        print(describe(results))
+        sys.exit(1 if any(result["errors"] for result in results.values()) else 0)
     if args.command == "grade":
         from evalkit.run import grade
         try:
@@ -195,8 +207,11 @@ def main(argv=None):
     suite = args.suite or project.get("default")
     if suite not in suites:
         sys.exit(f"Choose a suite: {', '.join(suites)}")
-    folder = run(suite, repetitions=args.reps, name=args.name, dry_run=args.dry_run,
-                 settings=settings, case_ids=args.cases.split(",") if args.cases else None)
+    try:
+        folder = run(suite, repetitions=args.reps, name=args.name, dry_run=args.dry_run,
+                     settings=settings, case_ids=args.cases.split(",") if args.cases else None)
+    except ValueError as error:
+        sys.exit(str(error))
     report(folder)
 
 

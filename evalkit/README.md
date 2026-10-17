@@ -7,6 +7,7 @@ owns its datasets, tasks and graders; evalkit only knows Phoenix.
 python -m evalkit run [suite] [--reps N] [--name NAME] [--dry-run N] [--cases ID,...] [--set KEY=VALUE ...]
 python -m evalkit fetch <experiment-id>
 python -m evalkit grade <experiment-id or run folder> [--graders NAME,...]
+python -m evalkit check [suite ...]
 python -m evalkit failures <run folder>
 python -m evalkit analyze <run folder>
 python -m evalkit scan
@@ -35,6 +36,9 @@ Each case has an `id`, an `input` and an `expected`:
   `{"label": "refund"}`…). `input` is a JSON object too: Phoenix stores both that way.
 - **Any other key** (`category`, `source`…) is **metadata** automatically. You don't define
   metadata separately; it's just labels for filtering and reports.
+
+`python -m evalkit check` tells you what's wrong in a file, case by case (`run` checks first
+too).
 
 Decide per file whether it's single- or multi-turn:
 
@@ -155,6 +159,19 @@ timeout = 3600                                # seconds per task (default 600)
   run with its `id`.
 - `setup` runs before the experiment and receives the `--set` values; what it returns is saved in
   `manifest.json`. Tracing is started by evalkit (see `tracing`).
+
+## Checking cases: `check`
+
+`check` validates the suites' case files (all, or the ones named) and lists every problem with
+its case id; `run` does the same first and stops on an error, before anything reaches Phoenix.
+
+- Errors: the file isn't JSON or has no `cases`; a case isn't an object, has no `id` or shares
+  it; `input` or `expected` isn't a JSON object; `input.turns` isn't a list of messages or
+  `expected.turns` doesn't have one entry per message; a file mixes single- and multi-turn cases.
+- Warnings: cases a built-in grader of the suite will mark "not checked" (no `expected.answer`
+  for `correctness`, no `expected.tools` for `tools_called`…).
+- For editors: point a case file at `evalkit/case.schema.json` (e.g. `"$schema": "…"` at the top
+  of the file, or your editor's JSON schema setting) to get the same basic rules while typing.
 
 ## Built-in graders: `evalkit.graders`
 

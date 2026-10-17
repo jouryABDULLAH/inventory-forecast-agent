@@ -12,6 +12,9 @@ Each case has an `id`, an `input` and an `expected`:
 - **Any other key** (`category`, `source`…) is **metadata** automatically. You don't define
   metadata separately; it's just labels for filtering and reports.
 
+`python -m evalkit check` tells you what's wrong in a file, case by case (`run` checks first
+too).
+
 Decide per file whether it's single- or multi-turn:
 
 - **Single-turn:** one message, one reply. `"input": {"message": "كم مبيعات الرياض؟"}`
