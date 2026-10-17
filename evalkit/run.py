@@ -119,8 +119,8 @@ def run(suite_name: str, *, repetitions: int = 1, name: str | None = None, dry_r
     dataset = phoenix_dataset(client, project["prefix"], suite_name, suite, case_ids)
     experiment = client.experiments.run_experiment(
         dataset=dataset, task=suite["task"], evaluators=suite["evaluators"],
-        experiment_name=name, experiment_metadata=metadata, repetitions=repetitions,
-        timeout=suite.get("timeout", 600), dry_run=dry_run)
+        experiment_name=name, experiment_metadata={**metadata, "snapshot_id": snapshot},
+        repetitions=repetitions, timeout=suite.get("timeout", 600), dry_run=dry_run)
     recorded = not dry_run
     manifest = {
         "experiment_id": experiment["experiment_id"] if recorded else None,

@@ -6,17 +6,28 @@
     python -m evalkit failures <run folder>
     python -m evalkit analyze <run folder>
     python -m evalkit scan
-    python -m evalkit diff <snapshot-id> [<snapshot-id>]
-    python -m evalkit restore <snapshot-id>
+    python -m evalkit history [--limit N]
+    python -m evalkit diff <snapshot> [<snapshot>] [--files]
+    python -m evalkit restore <snapshot> [--prompts]
+    python -m evalkit promote <snapshot> [--prompt NAME ...] [--tag TAG]
+    python -m evalkit pull [NAME ...] [--tag TAG]
+
+A <snapshot> is a snapshot ID, "latest", "latest~N" (N before the newest) or an experiment ID.
 
 run: the suite defaults to [tool.evalkit] default in pyproject.toml; each --set is passed to the
 suite's setup; --cases runs only those case IDs, recorded as their own Phoenix dataset. Failure
 extraction and error analysis follow the run. fetch: saves an experiment already in Phoenix as a
 run folder. failures: writes the folder's failing runs, with their spans, to failures.json.
-analyze: writes error_analysis.json and error_report.md from failures.json. scan: records the current agent version (run does this too). diff: what changed
-between two snapshots, or from one to the current files and prompts. restore: writes a
-snapshot's files back, after scanning the current state. A new snapshot pushes changed prompts
-([tool.evalkit.prompts]) to Phoenix as new versions.
+analyze: writes error_analysis.json and error_report.md from failures.json.
+
+scan: detects the agent from [tool.evalkit] entry and records its current version (run does
+this too); a new snapshot pushes changed prompts to Phoenix as new versions. history: production
+versions, the newest snapshots with their changed prompts and runs, and promotions. diff: what
+changed between two snapshots, or from one to the current files; prompts as their version
+content, --files for the raw file diff. restore: writes a snapshot's files back (--prompts: only
+the files defining prompts), after scanning the current state. promote: tags the snapshot's
+prompt versions in Phoenix (default tag production). pull: writes back the definitions of the
+tagged prompt versions (all prompts by default), then scans.
 """
 
 import argparse
@@ -46,11 +57,22 @@ def main(argv=None):
     failures_parser.add_argument("folder", type=Path)
     analyze_parser = commands.add_parser("analyze", help="Write the error report for a run folder")
     analyze_parser.add_argument("folder", type=Path)
-    scan_parser = commands.add_parser("scan", help="Record the current agent version")
+    commands.add_parser("scan", help="Record the current agent version")
+    history_parser = commands.add_parser("history", help="Show snapshots, runs and promotions")
+    history_parser.add_argument("--limit", type=int, default=10)
     diff_parser = commands.add_parser("diff", help="Show changes between agent versions")
-    diff_parser.add_argument("snapshots", nargs="+", metavar="snapshot-id")
+    diff_parser.add_argument("snapshots", nargs="+", metavar="snapshot")
+    diff_parser.add_argument("--files", action="store_true", help="Raw diff of every file")
     restore_parser = commands.add_parser("restore", help="Write a snapshot's files back")
     restore_parser.add_argument("snapshot")
+    restore_parser.add_argument("--prompts", action="store_true", help="Only the prompt files")
+    promote_parser = commands.add_parser("promote", help="Tag a snapshot's prompt versions")
+    promote_parser.add_argument("snapshot")
+    promote_parser.add_argument("--prompt", action="append", metavar="NAME")
+    promote_parser.add_argument("--tag", default="production")
+    pull_parser = commands.add_parser("pull", help="Write back the tagged prompt versions")
+    pull_parser.add_argument("names", nargs="*", metavar="NAME")
+    pull_parser.add_argument("--tag", default="production")
     args = parser.parse_args(argv)
     sys.stdout.reconfigure(encoding="utf-8")
     sys.stderr.reconfigure(encoding="utf-8")
@@ -71,20 +93,78 @@ def main(argv=None):
 
     if args.command == "scan":
         from evalkit.scan import scan
-        print(f"snapshot: {scan()}")
+        try:
+            print(f"snapshot: {scan()}")
+        except ValueError as error:
+            sys.exit(str(error))
         return
+    if args.command == "history":
+        from evalkit.scan import history
+        try:
+            print(history(args.limit))
+        except ValueError as error:
+            sys.exit(str(error))
+        return
+    if args.command in ("diff", "restore", "promote"):
+        from evalkit.scan import resolve
+        try:
+            references = args.snapshots if args.command == "diff" else [args.snapshot]
+            identifiers = [resolve(reference) for reference in references]
+        except ValueError as error:
+            parser.error(str(error))
     if args.command == "diff":
         from evalkit.scan import diff
-        if len(args.snapshots) > 2:
-            parser.error("diff takes one or two snapshot IDs")
-        print(diff(*args.snapshots))
+        if len(identifiers) > 2:
+            parser.error("diff takes one or two snapshots")
+        print(diff(*identifiers, files_only=args.files))
         return
     if args.command == "restore":
         from evalkit.scan import restore
-        before, extra = restore(args.snapshot)
-        print(f"restored {args.snapshot}; the previous state is snapshot {before}")
+        before, extra = restore(identifiers[0], prompts_only=args.prompts)
+        print(f"restored {'the prompt files of ' if args.prompts else ''}{identifiers[0]}; "
+              f"the previous state is snapshot {before}")
         if extra:
             print("not in that snapshot, left as is: " + ", ".join(extra))
+        return
+    if args.command == "promote":
+        import httpx
+
+        from evalkit.scan import promote
+        try:
+            print(promote(identifiers[0], args.prompt, args.tag))
+        except ValueError as error:
+            sys.exit(str(error))
+        except httpx.ConnectError as error:
+            sys.exit(f"Phoenix is not reachable ({error}); start it and try again")
+        return
+    if args.command == "pull":
+        import subprocess
+
+        import httpx
+
+        from evalkit.scan import pull, snapshot_path
+        try:
+            before, versions = pull(args.names, args.tag)
+        except ValueError as error:
+            sys.exit(str(error))
+        except httpx.ConnectError as error:
+            sys.exit(f"Phoenix is not reachable ({error}); start it and try again")
+        print(f"pulled {args.tag}: {', '.join(versions)}; the previous state is snapshot {before}")
+        sys.stdout.flush()
+        result = subprocess.run([sys.executable, "-m", "evalkit", "scan"], check=True,
+                                stdout=subprocess.PIPE, text=True, encoding="utf-8")
+        print(result.stdout, end="")
+        identifier = result.stdout.strip().splitlines()[-1].removeprefix("snapshot: ")
+        current = json.loads(snapshot_path(identifier).read_text(encoding="utf-8"))["prompts"]
+        previous = json.loads(snapshot_path(before).read_text(encoding="utf-8"))["prompts"]
+        for name, version in versions.items():
+            if current.get(name) != version:
+                print(f"warning: {name} still differs from its {args.tag} version: code it uses "
+                      f"outside its own definition (another file) changed since")
+        for name in sorted(set(current) - set(versions)):
+            if current[name] != previous.get(name):
+                print(f"warning: {name} changed too: it uses code the pull brought back "
+                      f"(a same-file helper shared with a pulled prompt)")
         return
 
     settings = {}

@@ -44,21 +44,10 @@ default = "regression"
 prefix = "inventory"
 model = "groq/minimaxai/minimax-m2.7"
 snapshots = "agent_evals/artifacts/snapshots"
-graph = "src/graph.py"
+entry = "src/graph.py"
 
 [tool.evalkit.prompts]
-analysis = "src.prompts.analysis_prompt:ANALYSIS_PROMPT"
-chatting = "src.prompts.chatting_prompt:CHATTING_PROMPT"
 email = "src.prompts.email_prompt:EMAILING_PROMPT"
-decompose = "src.prompts.planning:DECOMPOSE_PROMPT"
-compare = "src.prompts.planning:COMPARE_PROMPT"
-route = "src.prompts.planning:ROUTE_PROMPT"
-
-[tool.evalkit.agent]
-prompts = ["src/prompts/*.py"]
-nodes = ["src/graph.py", "src/state.py", "src/agents/*.py", "src/middlewares/*.py"]
-tools = ["src/tools/*.py", "src/domain/*.py"]
-schemas = ["src/schemas/*.py"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

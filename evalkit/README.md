@@ -9,9 +9,15 @@ python -m evalkit fetch <experiment-id>
 python -m evalkit failures <run folder>
 python -m evalkit analyze <run folder>
 python -m evalkit scan
-python -m evalkit diff <snapshot-id> [<snapshot-id>]
-python -m evalkit restore <snapshot-id>
+python -m evalkit history [--limit N]
+python -m evalkit diff <snapshot> [<snapshot>] [--files]
+python -m evalkit restore <snapshot> [--prompts]
+python -m evalkit promote <snapshot> [--prompt NAME ...] [--tag TAG]
+python -m evalkit pull [NAME ...] [--tag TAG]
 ```
+
+A `<snapshot>` is a snapshot ID, `latest`, `latest~N` (N snapshots before the newest) or the ID
+of an experiment that ran on it.
 
 `run` does the eval run, then failure extraction, then error analysis.
 
@@ -24,16 +30,16 @@ default = "regression"          # suite used when none is given
 prefix = "inventory"            # Phoenix dataset names: <prefix>-<suite>-<content hash>
 model = "groq/minimaxai/minimax-m2.7"  # error analysis model, via LITELLM_BASE_URL/LITELLM_API_KEY
 snapshots = "agent_evals/artifacts/snapshots"  # where snapshot.json files go
-graph = "src/graph.py"          # file that builds the graph, for the component map
+entry = "src/graph.py"          # required: the file the agent starts from
 
-[tool.evalkit.prompts]          # name = "module:attribute": a string, or a function returning one
-chatting = "src.prompts.chatting_prompt:CHATTING_PROMPT"
+# optional overrides
+roots = ["src"]                 # extra import roots (when code imports "prompts.x" for src/prompts/x.py)
+include = ["src/plugins/*.py"]  # files to add (their imports are followed too)
+exclude = ["src/service/*"]     # files to drop
+ignore_prompts = ["system"]     # detected prompts to skip
 
-[tool.evalkit.agent]            # the agent's files by kind (globs); the scanner versions these
-prompts = ["src/prompts/*.py"]
-nodes = ["src/graph.py", "src/agents/*.py"]
-tools = ["src/tools/*.py"]
-schemas = ["src/schemas/*.py"]
+[tool.evalkit.prompts]          # add a prompt, or rename a detected one: name = "module:attribute"
+email = "src.prompts.email_prompt:EMAILING_PROMPT"
 ```
 
 ## Suites
@@ -94,34 +100,94 @@ between runs. Issues the grouping leaves out are listed as `uncategorized`.
 
 ## Versions (snapshots)
 
-`run` scans the agent first. The snapshot ID is a hash of the files in `[tool.evalkit.agent]`
-(uncommitted changes included) and each prompt's final text from `[tool.evalkit.prompts]`: the
-same content always gives the same ID, and any change gives a new one. A run on unchanged
-content reuses the existing snapshot.
+`run` scans the agent first. Every scan detects the agent fresh, by reading the code (no LLM,
+nothing runs):
 
-Prompts are versioned in Phoenix by the scanner: evalkit imports each listed prompt (so it can
-be built any way: f-strings, joined strings, text read from a file, a function) and, for a new
-snapshot, pushes every prompt whose text differs from the newest version of `<prefix>-<name>`
-as a new version described "evalkit snapshot <id>". The agent runs on its own prompts; no
-registry or push step is needed.
+- **Files**: `entry` and every project file it imports, directly or not. An import is a project
+  file when it maps to a `.py` file from the project folder (or a `roots` folder) outside the
+  Python installation and its environment; libraries are skipped.
+- **Kinds**, from content: `nodes` (calls `add_node`), `tools` (`@tool`), `schemas` (pydantic
+  `BaseModel`), `prompts` (defines one), else `other`. A file can have several.
+- **Prompts**: module-level names ending in `_PROMPT` (`CHATTING_PROMPT` is `chatting`), and
+  module-level names, `module.NAME` attributes or project functions passed as a system prompt
+  (`system_prompt=`, `prompt=`, `SystemMessage(...)`, `("system", ...)`,
+  `{"role": "system", "content": ...}`), wherever they are defined (star imports included). A
+  local variable or a literal passed there is listed as **unversioned** with its `file:line`; to
+  version it, move it to a module-level name or add its function in `[tool.evalkit.prompts]`.
+  Something detected that isn't a prompt goes in `ignore_prompts`.
+
+A prompt's **version content** is its final text (a string, or a function without arguments
+that returns one; evalkit imports it, so it can be built any way). Anything else is versioned as
+its source, never run: a function or lambda that takes arguments, an async function, or a value
+that isn't a string (such as a prompt template object). The source is the definition, the
+same-file names it uses, and the project names it imports from other files (and theirs), each
+part under `# <file>`; the rendered text sent at runtime is in the traces.
+
+A new snapshot warns when a prompt looks renamed (a new name with the same `module:attribute` or
+the same content as a name that is gone) or `prefix` changed: both start a new Phoenix history.
+The rename warning says how to keep the old name.
+
+The snapshot ID is a hash of the files (uncommitted changes included) and each prompt's version
+content: the same content always gives the same ID, and any change gives a new one. A run on
+unchanged content reuses the existing snapshot. A new snapshot reuses a prompt's version when its
+content matches the newest version of `<prefix>-<name>` or one an earlier snapshot used (so
+pulling back an old version doesn't duplicate it); otherwise it pushes a new version described
+"evalkit snapshot <id>". It also tags `production` on a prompt that has no production version yet (logged in
+`promotions.json`). The agent runs on its own prompts; no registry or push step is needed.
 
 - Git stores the files as a commit under `refs/evalkit/<id>`, outside every branch: not in
   `git log` or `git branch`, not pushed by default (`git push origin 'refs/evalkit/*'` shares
   them). Your index, branches and history are not touched.
-- `<snapshots>/<id>/snapshot.json`: files by kind with their git blob IDs, prompt versions, the
-  branch and commit it was taken on, and `runs` (folder, suite, experiment ID).
+- `<snapshots>/<id>/snapshot.json`: files by kind with their git blob IDs, prompt versions and
+  their numbers, each prompt's `module:attribute` and content hash, the prefix, the branch and
+  commit it was taken on, and `runs` (folder, suite, experiment ID).
 - The run's `manifest.json` has `snapshot_id`.
 - `scan` and `run` print the agent's components, read from the files without running them, and
   a new snapshot saves them as `components`: each graph node with the state fields it reads and
   writes, the state fields, `@tool` functions, pydantic schemas and prompts. Keys built at
   runtime (such as `f"{name}_result"`) and state handled in other files don't show.
 
+- The experiment's metadata in Phoenix has `snapshot_id` too.
+
 ```
-python -m evalkit diff a1b2c3d4e5f6 d4e5f6a1b2c3   # file and prompt changes between two versions
-python -m evalkit diff a1b2c3d4e5f6                # from that version to the current files and prompts
-python -m evalkit restore a1b2c3d4e5f6             # write its files back (scans the current state first)
+python -m evalkit history                   # production versions, snapshots with their runs, promotions
+python -m evalkit diff latest~1 latest      # changes between two versions
+python -m evalkit diff a1b2c3d4e5f6         # from that version to the current files and prompts
+python -m evalkit restore a1b2c3d4e5f6      # write its files back (scans the current state first)
+python -m evalkit restore latest~2 --prompts  # only the prompt files
 ```
 
-`diff` shows file lines, then each changed prompt's final text. `restore` brings prompt files
-back with the rest and doesn't delete files added after the snapshot (it lists them). Plain git works too:
+`diff` shows the lines of every file except those defining a prompt, then each changed prompt's
+version content; `--files` shows the raw diff of every file. `restore` doesn't delete files
+added after the snapshot (it lists them). Plain git works too:
 `git diff refs/evalkit/<id1> refs/evalkit/<id2>`.
+
+## Prompt versions: promote and pull
+
+Your local files are the source of truth: the agent always runs on them. Phoenix keeps every
+version, numbered v1, v2, ... per prompt. A version no snapshot used before gets the next number
+whose `vN` tag is free in Phoenix; the scan tags it on the version (next to `production`) and
+stores it in `snapshot.json`. A `vN` tag made by hand is skipped, never moved, so numbers can
+have gaps.
+
+```
+python -m evalkit promote 8cb13e79ed35 --prompt chatting   # tag chatting's version from that snapshot "production"
+python -m evalkit promote latest                           # tag every prompt of the newest snapshot
+python -m evalkit pull chatting                            # write back chatting's production definition
+python -m evalkit pull                                     # every prompt's production version
+```
+
+- `promote` only changes Phoenix. A tag sits on one version per prompt, so it moves from the old
+  version; the version's other tags stay. Each move is logged in `<snapshots>/promotions.json`.
+  It then says whether the prompts carrying the tag match an evaluated snapshot, or warns that
+  this combination was never evaluated.
+- `pull` finds the snapshot that first used the tagged version and, from that snapshot's file,
+  writes back only the prompt's definition (every statement assigning it, e.g. `=` then `+=`)
+  and the same-file names it uses; the rest of the file, including other prompts, stays as it
+  is. Then it scans, and warns if the prompt still differs from the tagged version (code it uses
+  from another file changed since; pull doesn't overwrite shared code in other files, `restore`
+  brings back a whole snapshot) or if another prompt changed too (it shares a same-file helper
+  with the pulled one; keeping prompts separate is up to you). A version made outside evalkit
+  (in the Phoenix UI) is in no snapshot and can't be pulled. A prompt that is no longer in the
+  code can't be pulled either; pull names the last snapshot that had it and the `restore` or
+  `git restore` command that brings it back. Commit the pulled file yourself.
