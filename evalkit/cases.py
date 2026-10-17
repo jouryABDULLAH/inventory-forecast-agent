@@ -17,7 +17,7 @@ the trace's spans and returns {"input": ..., "expected": ...}.
 dataset) into the suite, e.g. to keep a capability failure as a regression case.
 
 The traces are read from the Phoenix project in --project, else PHOENIX_PROJECT_NAME, else
-"default". A case whose id is already in the suite is skipped.
+[tool.evalkit] prefix. A case whose id is already in the suite is skipped.
 """
 
 import json
@@ -85,7 +85,7 @@ def default_case(root: dict, spans: list[dict]) -> dict:
 
 
 def project_name(project: str | None) -> str:
-    return project or os.environ.get("PHOENIX_PROJECT_NAME") or "default"
+    return project or os.environ.get("PHOENIX_PROJECT_NAME") or config()["prefix"]
 
 
 def trace_case(client: Client, project: str, trace_id: str, convert) -> dict:

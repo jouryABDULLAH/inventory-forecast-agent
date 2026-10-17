@@ -2,6 +2,10 @@
 
 What a first-time user does. Steps marked ✅ are done by evalkit for you.
 
+Start with `python -m evalkit init`: it creates `<evals>/task.py` and `datasets/example.json` to
+fill in, adds `[tool.evalkit]`, finds the entry file and runs `python -m evalkit doctor`, which
+checks git, `GROQ_API_KEY`, Phoenix (offering to start it), the entry, `task.py` and the datasets.
+
 ## Step 1 – Write your cases (one JSON file per suite)
 
 Each case has an `id`, an `input` and an `expected`:

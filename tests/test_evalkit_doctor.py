@@ -1,0 +1,52 @@
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from evalkit import doctor
+from evalkit.run import config
+
+
+@pytest.fixture
+def fresh(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    subprocess.run(["git", "init", "-q"], check=True)
+    Path("pyproject.toml").write_text('[project]\nname = "weather-bot"\n', encoding="utf-8")
+    monkeypatch.setattr(doctor, "doctor", lambda interactive: True)
+    monkeypatch.setattr("evalkit.detect.llm_review", lambda project, files, found: {"note": "off"})
+
+
+def test_prefix_defaults_to_the_project_name_then_the_folder(fresh):
+    assert config()["prefix"] == "weather-bot"
+    Path("pyproject.toml").write_text('[tool.evalkit]\nevals = "evals"\n', encoding="utf-8")
+    assert config()["prefix"] == Path.cwd().name
+
+
+def test_init_creates_the_missing_files_and_settings(fresh):
+    Path("agent.py").write_text("from langgraph.graph import StateGraph\n"
+                                "graph = StateGraph(dict).compile()\n", encoding="utf-8")
+    doctor.init(interactive=False)
+    settings = Path("pyproject.toml").read_text(encoding="utf-8")
+    assert '# prefix = "weather-bot"' in settings and "# detect_with_llm = true" in settings
+    assert Path("evals/task.py").exists() and Path("evals/datasets/example.json").exists()
+    assert config()["prefix"] == "weather-bot" and "entry" not in config()
+
+
+def test_init_leaves_existing_files_and_settings_alone(fresh):
+    Path("pyproject.toml").write_text('[tool.evalkit]\nevals = "mine"\nentry = "a.py"\n',
+                                      encoding="utf-8")
+    Path("a.py").write_text("x = 1\n", encoding="utf-8")
+    Path("mine").mkdir()
+    Path("mine/task.py").write_text("def task(input):\n    return {}\n", encoding="utf-8")
+    doctor.init(interactive=False)
+    assert Path("pyproject.toml").read_text(encoding="utf-8") == \
+        '[tool.evalkit]\nevals = "mine"\nentry = "a.py"\n'
+    assert Path("mine/task.py").read_text(encoding="utf-8") == \
+        "def task(input):\n    return {}\n"
+    assert Path("mine/datasets/example.json").exists()
+
+
+def test_run_stops_early_when_phoenix_is_down(monkeypatch):
+    monkeypatch.setenv("PHOENIX_COLLECTOR_ENDPOINT", "http://127.0.0.1:1")
+    with pytest.raises(ValueError, match="Phoenix isn't reachable at http://127.0.0.1:1"):
+        doctor.require_phoenix()

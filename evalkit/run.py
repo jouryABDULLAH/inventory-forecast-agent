@@ -22,6 +22,7 @@ snapshot_id names the agent version that ran, and the snapshot lists the run.
 import hashlib
 import importlib
 import json
+import os
 import tomllib
 from datetime import datetime
 from pathlib import Path
@@ -31,7 +32,9 @@ from phoenix.client import Client
 
 def config() -> dict:
     document = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))
-    return document.get("tool", {}).get("evalkit", {})
+    settings = document.get("tool", {}).get("evalkit", {})
+    settings.setdefault("prefix", document.get("project", {}).get("name") or Path.cwd().name)
+    return settings
 
 
 BUILT_IN_GRADERS = ("correctness", "hallucination", "tools_called")
@@ -162,13 +165,16 @@ def run(suite_name: str, *, repetitions: int = 1, name: str | None = None, dry_r
         settings: dict | None = None, case_ids: list[str] | None = None,
         detect: bool = False) -> Path:
     project = config()
+    from evalkit.doctor import require_phoenix
+    require_phoenix()
     suite = load_suites(project)[suite_name]
     settings = settings or {}
     if settings and "setup" not in suite:
         raise ValueError(f"suite {suite_name!r} has no setup to receive {settings}")
     if project.get("tracing", True):
         from phoenix.otel import register
-        register(auto_instrument=True, verbose=False)
+        register(project_name=os.environ.get("PHOENIX_PROJECT_NAME") or project["prefix"],
+                 auto_instrument=True, verbose=False)
     from evalkit.check import check, describe
     report = check(project, [suite_name])
     if report[suite_name]["errors"]:

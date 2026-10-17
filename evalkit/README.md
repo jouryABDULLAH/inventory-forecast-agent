@@ -26,6 +26,19 @@ of an experiment that ran on it.
 
 ## Getting started
 
+```
+python -m evalkit init      # creates <evals>/task.py, datasets/example.json and [tool.evalkit]; finds the entry; runs doctor
+python -m evalkit doctor    # checks git, GROQ_API_KEY and the model, Phoenix (offers to start it), entry, task.py, datasets
+```
+
+`init` never overwrites: existing files and an existing `[tool.evalkit]` stay as they are. `doctor`
+reads `.env` and the environment and prints which variables are missing; it never writes them.
+For a local Phoenix, only `GROQ_API_KEY` is needed; Phoenix Cloud also needs `PHOENIX_API_KEY` and
+`PHOENIX_COLLECTOR_ENDPOINT`. Traces go to the Phoenix project `PHOENIX_PROJECT_NAME`, else `prefix`.
+
+Optional: describe the agent's intended design (its purpose, tools, routing, what it must never
+do) in `<evals>/agent_spec.md`; error analysis compares failures against it.
+
 What a first-time user does. Steps marked ✅ are done by evalkit for you.
 
 ### Step 1 – Write your cases (one JSON file per suite)
@@ -118,7 +131,7 @@ evals = "evals"                 # folder: task.py and datasets/<suite>.json (def
 graders = ["correctness", "my_evals.graders:route_followed"]   # every suite's graders (default: built-in correctness, tools_called)
 setup = "my_evals.task:setup"   # optional: (settings) -> dict for the manifest, before each run
 default = "regression"          # suite used when none is given
-prefix = "inventory"            # Phoenix dataset names: <prefix>-<suite>-<content hash>
+prefix = "inventory"            # Phoenix dataset names <prefix>-<suite>-<content hash> and the trace project (default: [project] name, else the folder)
 model = "minimaxai/minimax-m2.7"       # Groq model for error analysis, entry detection and the built-in judges (GROQ_API_KEY; default openai/gpt-oss-120b)
 snapshots = "agent_evals/artifacts/snapshots"  # where snapshot.json files go
 commit_snapshots = false        # true: commit snapshots to share them (default: kept out of git)

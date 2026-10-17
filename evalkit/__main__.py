@@ -1,5 +1,7 @@
 """evalkit commands:
 
+    python -m evalkit init
+    python -m evalkit doctor
     python -m evalkit run [suite] [--reps N] [--name NAME] [--dry-run N] [--cases ID,...]
                           [--set KEY=VALUE ...]
     python -m evalkit fetch <experiment-id>
@@ -65,7 +67,8 @@ def main(argv=None):
     add_parser.add_argument("--session", help="One multi-turn case from a Phoenix session")
     add_parser.add_argument("--failures", type=Path, metavar="FOLDER",
                             help="The failing cases of a run folder")
-    add_parser.add_argument("--project", help="Phoenix project (default: PHOENIX_PROJECT_NAME)")
+    add_parser.add_argument("--project",
+                            help="Phoenix project (default: PHOENIX_PROJECT_NAME, else prefix)")
     check_parser = commands.add_parser("check", help="Check the suites' case files")
     check_parser.add_argument("suites", nargs="*", metavar="suite")
     grade_parser = commands.add_parser("grade", help="Re-grade an experiment's stored outputs")
@@ -79,6 +82,8 @@ def main(argv=None):
     scan_parser = commands.add_parser("scan", help="Record the current agent version")
     scan_parser.add_argument("--no-detect", action="store_true",
                              help="Skip entry detection even if the project's files changed")
+    commands.add_parser("init", help="Create task.py, an example dataset and the settings")
+    commands.add_parser("doctor", help="Check that evalkit can run here")
     detect_parser = commands.add_parser("detect", help="Find the entry file and excludes")
     detect_parser.add_argument("--accept", type=int, choices=[1, 2],
                                help="Pick suggestion 1 or 2 (with its excludes) without asking")
@@ -106,6 +111,10 @@ def main(argv=None):
         from evalkit.run import fetch
         print(f"results: {fetch(args.experiment_id)}")
         return
+    if args.command in ("init", "doctor"):
+        from evalkit import doctor
+        command = doctor.init if args.command == "init" else doctor.doctor
+        sys.exit(0 if command(interactive=sys.stdin.isatty()) else 1)
     if args.command == "detect":
         from evalkit.detect import ensure_entry
         from evalkit.run import config
