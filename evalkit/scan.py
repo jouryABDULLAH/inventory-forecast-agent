@@ -13,10 +13,12 @@ names, module.NAME attributes or project functions passed as a system prompt (sy
 prompt=, SystemMessage(...), ("system", ...), {"role": "system", "content": ...}). A local
 variable or a literal in those places is listed as unversioned. [tool.evalkit.prompts] name =
 "module:attribute" adds a prompt or renames a detected one; ignore_prompts drops names. A
-prompt's version content is its final text (a string, or a function without arguments that
-returns one; evalkit imports it), or else its source, never run (a function or lambda that takes
-arguments, an async function, a value that isn't a string), with the same-file and project
-helpers it uses, each under "# <file>". A new snapshot warns about a prompt that looks renamed
+prompt's version content is its final text (a string, or a function without arguments, sync or
+async, that returns one; evalkit imports and runs it), or else its source (a function or lambda
+that takes arguments, a value that isn't a string, or a function without arguments that failed
+when run, with a warning), with the same-file and project helpers it uses, each under
+"# <file>". A local variable passed as a system prompt is followed to its value when the
+function assigns it once. A new snapshot warns about a prompt that looks renamed
 and about a changed prefix, since both start a new Phoenix history.
 
 A snapshot is the current content of the files, uncommitted changes included, plus each prompt's
@@ -44,9 +46,11 @@ the state to code in another file shows only what it touches itself.
 """
 
 import ast
+import asyncio
 import difflib
 import hashlib
 import importlib
+import inspect
 import json
 import os
 import subprocess
@@ -64,6 +68,22 @@ from evalkit.run import config
 def git(*args: str, env: dict | None = None) -> str:
     return subprocess.run(["git", *args], check=True, capture_output=True, text=True,
                           encoding="utf-8", env=env).stdout.strip()
+
+
+def branch() -> str:
+    """The current branch; also before the first commit. "detached" when HEAD is no branch."""
+    try:
+        return git("symbolic-ref", "--short", "HEAD")
+    except subprocess.CalledProcessError:
+        return "detached"
+
+
+def head() -> str | None:
+    """The current commit, or None before the first commit."""
+    try:
+        return git("rev-parse", "--verify", "HEAD")
+    except subprocess.CalledProcessError:
+        return None
 
 
 def roots(project: dict) -> list[Path]:
@@ -299,21 +319,36 @@ def find_prompts(project: dict, trees: dict) -> tuple[dict[str, dict], list[str]
             continue
         found |= {(path, name) for statement in tree.body for name in defined_names(statement)
                   if name.endswith("_PROMPT")}
+        owner = {}
+        for function in ast.walk(tree):
+            if isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                owner.update({id(child): function for child in ast.walk(function)})
+
+        def place(value: ast.expr, node: ast.AST, follow: bool = True):
+            value = value.value if isinstance(value, ast.Await) else value
+            called = isinstance(value, ast.Call) and isinstance(value.func,
+                                                                (ast.Name, ast.Attribute))
+            target = value.func if called else value
+            if isinstance(target, ast.Name):
+                where = origin(trees, folders, path, target.id)
+            elif isinstance(target, ast.Attribute):
+                where = attribute_origin(trees, folders, path, target)
+            else:
+                where = None
+            if where or called or not isinstance(target, ast.Name):
+                return where
+            assigned = [statement.value for statement in ast.walk(owner.get(id(node), tree))
+                        if isinstance(statement, ast.Assign) and any(
+                            isinstance(each, ast.Name) and each.id == target.id
+                            for each in statement.targets)]
+            return place(assigned[0], node, False) if follow and len(assigned) == 1 else None
+
         for node in ast.walk(tree):
             for value in system_values(node):
-                called = isinstance(value, ast.Call) and isinstance(value.func,
-                                                                     (ast.Name, ast.Attribute))
-                target = value.func if called else value
-                if isinstance(target, ast.Name):
-                    where = origin(trees, folders, path, target.id)
-                elif isinstance(target, ast.Attribute):
-                    where = attribute_origin(trees, folders, path, target)
-                else:
-                    where = None
+                where = place(value, node)
                 if where:
                     found.add(where)
-                elif (isinstance(target, ast.Name) and not called) or isinstance(
-                        value, (ast.Constant, ast.JoinedStr, ast.BinOp)):
+                elif isinstance(value, (ast.Name, ast.Constant, ast.JoinedStr, ast.BinOp)):
                     unversioned.append(f"{path}:{value.lineno}")
     names = {}
     for path, attribute in sorted(found):
@@ -429,9 +464,11 @@ def prompt_source(found: dict, folders: list[Path], path: str, name: str) -> str
 
 
 def prompt_texts(project: dict, found: dict) -> dict[str, str]:
-    """Each prompt's version content: its final text (a string, or a function without arguments
-    that returns one, however it is built), or its source for a function that takes arguments
-    or a value that is not a string (such as a prompt template object)."""
+    """Each prompt's version content: its final text (a string, or a function without arguments,
+    sync or async, that returns one, however it is built), or its source for a function that
+    takes arguments or a value that is not a string (such as a prompt template object). A
+    function without arguments that fails when run (or an async one while an event loop is
+    running) is versioned as source with a warning."""
     folders = roots(project)
     for folder in folders:
         if str(folder.resolve()) not in sys.path:
@@ -444,16 +481,29 @@ def prompt_texts(project: dict, found: dict) -> dict[str, str]:
                                                   prompt["attribute"])
                      if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef))
                      or isinstance(getattr(statement, "value", None), ast.Lambda)]
-        if functions and (takes_arguments(functions[-1])
-                          or isinstance(functions[-1], ast.AsyncFunctionDef)):
+        if functions and takes_arguments(functions[-1]):
             texts[name] = prompt_source(found, folders, prompt["file"], prompt["attribute"])
             continue
         try:
             value = getattr(importlib.import_module(prompt["module"]), prompt["attribute"])
-            value = value() if callable(value) else value
         except Exception as error:
-            raise ValueError(f"prompt {name}: reading {prompt['module']}:{prompt['attribute']} "
+            raise ValueError(f"prompt {name}: importing {prompt['module']}:{prompt['attribute']} "
                              f"failed with {type(error).__name__}: {error}") from error
+        if callable(value):
+            try:
+                value = value()
+                if inspect.iscoroutine(value):
+                    coroutine = value
+                    try:
+                        value = asyncio.run(coroutine)
+                    except RuntimeError:
+                        coroutine.close()
+                        raise
+            except Exception as error:
+                print(f"warning: {name}: running {prompt['attribute']}() failed "
+                      f"({type(error).__name__}: {error}); versioned its code instead",
+                      file=sys.stderr)
+                value = None
         texts[name] = value if isinstance(value, str) else prompt_source(
             found, folders, prompt["file"], prompt["attribute"])
     return texts
@@ -659,7 +709,7 @@ def describe(identifier: str, new: bool, parts: dict, prompts: dict, pushed: set
              unversioned: list[str]) -> str:
     numbers = version_numbers(snapshots())
     lines = [f"snapshot {identifier}  {'new' if new else 'unchanged'}  "
-             f"(branch {git('rev-parse', '--abbrev-ref', 'HEAD')})", "", "nodes"]
+             f"(branch {branch()})", "", "nodes"]
     width = max((len(name) for name in parts["nodes"]), default=0) + 4
     for name, node in parts["nodes"].items():
         lines += wrap(f"  {name}".ljust(width) + "reads", node["reads"], width + 8)
@@ -676,6 +726,48 @@ def describe(identifier: str, new: bool, parts: dict, prompts: dict, pushed: set
     for kind in ("state", "tools", "schemas"):
         lines += wrap(f"{kind} ({len(parts[kind])})", parts[kind], 14)
     return "\n".join(lines)
+
+
+def snapshots_in_git(project: dict) -> list[str]:
+    """Keep the snapshots folder out of git with its own .gitignore ("*"), unless
+    [tool.evalkit] commit_snapshots = true; then remove that file and return notes on sharing."""
+    folder = Path(project["snapshots"])
+    folder.mkdir(parents=True, exist_ok=True)
+    ignore = folder / ".gitignore"
+    if not project.get("commit_snapshots", False):
+        if not ignore.exists():
+            ignore.write_text("*\n", encoding="utf-8")
+        return []
+    if ignore.exists() and ignore.read_text(encoding="utf-8") == "*\n":
+        ignore.unlink()
+    notes = ["commit_snapshots is on: commit the snapshot folder, and share the files it points "
+             "to with: git push origin 'refs/evalkit/*' (teammates: git fetch origin "
+             "'refs/evalkit/*:refs/evalkit/*')"]
+    probe = subprocess.run(["git", "check-ignore", "-q", (folder / "snapshot.json").as_posix()])
+    if probe.returncode == 0:
+        notes.append(f"commit_snapshots is on, but your .gitignore ignores {folder.as_posix()}; "
+                     f"remove that rule to commit snapshots")
+    return notes
+
+
+def file_ids(snapshot: dict) -> dict[str, str]:
+    return {file: blob for files in snapshot.get("files", {}).values()
+            for file, blob in files.items()}
+
+
+def unstable(ordered: list[dict], files: dict[str, str], hashes: dict) -> list[str]:
+    """Warnings for a prompt whose content changed though the files (and their git blob IDs)
+    are the same as in an earlier snapshot: it is built from something outside the code."""
+    same = next((snapshot for snapshot in reversed(ordered) if file_ids(snapshot) == files),
+                None)
+    if same is None:
+        return []
+    return [f"{name}'s content changed though the code didn't (same files as snapshot "
+            f"{same['id']}): it's built from something outside the code, such as an env var, a "
+            f"service, a file outside the agent or randomness. Keep prompt functions pure (see "
+            f"the evalkit README)"
+            for name, value in sorted(hashes.items())
+            if name in same.get("hashes", {}) and same["hashes"][name] != value]
 
 
 def renames(ordered: list[dict], project: dict, sources: dict, hashes: dict) -> list[str]:
@@ -732,8 +824,7 @@ def scan(show: bool = True) -> str:
             "id": identifier,
             "created_at": datetime.now().isoformat(timespec="seconds"),
             "git": {"ref": f"refs/evalkit/{identifier}", "commit": commit,
-                    "branch": git("rev-parse", "--abbrev-ref", "HEAD"),
-                    "head": git("rev-parse", "HEAD")},
+                    "branch": branch(), "head": head()},
             "files": {kind: {file: blobs[file] for file in paths}
                       for kind, paths in files.items()},
             "prompts": prompts,
@@ -744,7 +835,11 @@ def scan(show: bool = True) -> str:
             "components": parts,
             "runs": [],
         }, ensure_ascii=False, indent=2), encoding="utf-8")
-        for warning in renames(ordered, project, sources, hashes):
+        for note in snapshots_in_git(project):
+            print(note, file=sys.stderr)
+        for warning in [*renames(ordered, project, sources, hashes),
+                        *unstable(ordered, {file: blobs[file] for paths in files.values()
+                                            for file in paths}, hashes)]:
             print(f"warning: {warning}", file=sys.stderr)
     else:
         prompts, pushed = json.loads(path.read_text(encoding="utf-8"))["prompts"], set()

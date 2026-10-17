@@ -1,10 +1,11 @@
+import subprocess
 import sys
 import textwrap
 from pathlib import Path
 
 import pytest
 
-from evalkit.scan import agent, prompt_texts, renames, splice
+from evalkit.scan import agent, prompt_texts, renames, snapshots_in_git, splice, unstable
 
 
 def write(files: dict):
@@ -190,13 +191,16 @@ def test_more_system_prompt_patterns(project):
             messages = [{"role": "system", "content": ROLE}]
             agent(system_prompt=extra.ATTRIBUTE)
             agent(system_prompt=STARRED)
+
+            async def build():
+                return agent(system_prompt=await extra.make())
             """,
-        "app/extra.py": 'ATTRIBUTE = "a"\n',
+        "app/extra.py": 'ATTRIBUTE = "a"\n\n\nasync def make():\n    return "m"\n',
         "app/star.py": 'STARRED = "s"\n',
         "app/more.py": 'ROLE = "r"\nKEYWORD = "k"\n',
     })
     found = agent({"entry": "app/main.py"})
-    assert sorted(found["prompts"]) == ["attribute", "keyword", "role", "starred"]
+    assert sorted(found["prompts"]) == ["attribute", "keyword", "make", "role", "starred"]
     assert found["unversioned"] == []
 
 
@@ -217,7 +221,30 @@ def test_values_that_are_not_text_are_versioned_as_source(project):
     texts = prompt_texts({"entry": "app/main.py"}, agent({"entry": "app/main.py"}))
     assert texts["object"].startswith("# app/values.py\nclass Template:")
     assert texts["lambda"] == '# app/values.py\nLAMBDA_PROMPT = lambda language: "hi " + language'
-    assert texts["async"].startswith("# app/values.py\nasync def ASYNC_PROMPT():")
+    assert texts["async"] == "x"
+
+
+def test_functions_without_arguments_fall_back_to_code_when_running_fails(project, capsys):
+    write({
+        "app/main.py": "import app.failing\n",
+        "app/failing.py": """
+            import os
+
+            def SYNC_PROMPT():
+                return os.environ["EVALKIT_TEST_MISSING"]
+
+            async def ASYNC_PROMPT():
+                return os.environ["EVALKIT_TEST_MISSING"]
+            """,
+    })
+    texts = prompt_texts({"entry": "app/main.py"}, agent({"entry": "app/main.py"}))
+    assert texts["sync"] == ('# app/failing.py\ndef SYNC_PROMPT():\n'
+                             '    return os.environ["EVALKIT_TEST_MISSING"]')
+    assert texts["async"] == ('# app/failing.py\nasync def ASYNC_PROMPT():\n'
+                              '    return os.environ["EVALKIT_TEST_MISSING"]')
+    warnings = capsys.readouterr().err
+    assert "warning: sync: running SYNC_PROMPT() failed (KeyError" in warnings
+    assert "warning: async: running ASYNC_PROMPT() failed (KeyError" in warnings
 
 
 def test_clear_errors(project):
@@ -242,3 +269,54 @@ def test_renames_and_prefix_changes():
     assert renames(ordered, project, {"hello": "app.h:other"}, {"hello": "h2"}) == []
     assert renames(ordered, {"prefix": "new"}, {"greeting": "app.g:build"},
                    {"greeting": "h1"})[0].startswith("prefix changed from inv to new")
+
+
+def test_local_variable_assigned_once_is_followed(project):
+    write({
+        "app/main.py": """
+            from app.more import build_prompt, OTHER
+
+            async def once():
+                text = await build_prompt()
+                return agent(system_prompt=text)
+
+            def twice(flag):
+                text = OTHER
+                if flag:
+                    text = "inline"
+                return agent(system_prompt=text)
+
+            def parameter(instruction):
+                return agent(system_prompt=instruction)
+            """,
+        "app/more.py": 'OTHER = "o"\n\n\nasync def build_prompt():\n    return "b"\n',
+    })
+    found = agent({"entry": "app/main.py"})
+    assert sorted(found["prompts"]) == ["build"]
+    assert found["unversioned"] == ["app/main.py:11", "app/main.py:14"]
+
+
+def test_content_that_changes_without_code_changes_is_reported():
+    ordered = [{"id": "a1", "files": {"nodes": {"app/main.py": "b1"}, "other": {"app/x.py": "b2"}},
+                "hashes": {"build": "h1", "chat": "c1"}}]
+    same = {"app/main.py": "b1", "app/x.py": "b2"}
+    assert unstable(ordered, same, {"build": "h2", "chat": "c1"}) == [
+        "build's content changed though the code didn't (same files as snapshot a1): it's built "
+        "from something outside the code, such as an env var, a service, a file outside the "
+        "agent or randomness. Keep prompt functions pure (see the evalkit README)"]
+    assert unstable(ordered, {**same, "app/x.py": "b3"}, {"build": "h2", "chat": "c1"}) == []
+    assert unstable(ordered, same, {"build": "h1", "chat": "c1"}) == []
+
+
+def test_snapshots_stay_out_of_git_unless_committed(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    subprocess.run(["git", "init", "-q"], check=True)
+    assert snapshots_in_git({"snapshots": "snaps"}) == []
+    assert Path("snaps/.gitignore").read_text(encoding="utf-8") == "*\n"
+    notes = snapshots_in_git({"snapshots": "snaps", "commit_snapshots": True})
+    assert not Path("snaps/.gitignore").exists()
+    assert len(notes) == 1 and "git push origin 'refs/evalkit/*'" in notes[0]
+    Path(".gitignore").write_text("snaps/\n", encoding="utf-8")
+    notes = snapshots_in_git({"snapshots": "snaps", "commit_snapshots": True})
+    assert notes[1] == ("commit_snapshots is on, but your .gitignore ignores snaps; remove that "
+                        "rule to commit snapshots")

@@ -30,6 +30,7 @@ default = "regression"          # suite used when none is given
 prefix = "inventory"            # Phoenix dataset names: <prefix>-<suite>-<content hash>
 model = "groq/minimaxai/minimax-m2.7"  # error analysis model, via LITELLM_BASE_URL/LITELLM_API_KEY
 snapshots = "agent_evals/artifacts/snapshots"  # where snapshot.json files go
+commit_snapshots = false        # true: commit snapshots to share them (default: kept out of git)
 entry = "src/graph.py"          # required: the file the agent starts from
 
 # optional overrides
@@ -116,12 +117,26 @@ nothing runs):
   version it, move it to a module-level name or add its function in `[tool.evalkit.prompts]`.
   Something detected that isn't a prompt goes in `ignore_prompts`.
 
-A prompt's **version content** is its final text (a string, or a function without arguments
-that returns one; evalkit imports it, so it can be built any way). Anything else is versioned as
-its source, never run: a function or lambda that takes arguments, an async function, or a value
-that isn't a string (such as a prompt template object). The source is the definition, the
+A local variable passed as a system prompt is followed to its value when the function assigns it
+exactly once (`text = await build_prompt()` then `system_prompt=text`); a parameter or a
+variable assigned in several places stays unversioned.
+
+A prompt's **version content** is its final text: a string, or a function without arguments
+(sync or async) that returns one. evalkit imports and runs it, so it can be built any way, even
+read from a file. If running it fails (a missing env var, a server down, or an async function
+while an event loop is already running), the scan warns and versions its code instead. Anything
+else is versioned as its source, never run: a function or lambda that takes arguments, or a
+value that isn't a string (such as a prompt template object). The source is the definition, the
 same-file names it uses, and the project names it imports from other files (and theirs), each
 part under `# <file>`; the rendered text sent at runtime is in the traces.
+
+**Keep prompt functions pure.** A function without arguments runs on every scan (and every
+`run`, which scans first), so whatever else it does happens each time: an LLM call costs money,
+a fetch from a service uses a request, a log line or database row looks like agent activity. And
+if it returns different text each time (an LLM writing it, a timestamp, randomness), every scan
+makes a new Phoenix version and a new snapshot. Generate or fetch the prompt somewhere else,
+store it as a string or a file, and let the prompt function only return it. A new snapshot warns
+when a prompt's content changed though the files are the same as in an earlier snapshot.
 
 A new snapshot warns when a prompt looks renamed (a new name with the same `module:attribute` or
 the same content as a name that is gone) or `prefix` changed: both start a new Phoenix history.
@@ -141,6 +156,12 @@ pulling back an old version doesn't duplicate it); otherwise it pushes a new ver
 - `<snapshots>/<id>/snapshot.json`: files by kind with their git blob IDs, prompt versions and
   their numbers, each prompt's `module:attribute` and content hash, the prefix, the branch and
   commit it was taken on, and `runs` (folder, suite, experiment ID).
+- By default the snapshots folder keeps itself out of git (evalkit writes a `.gitignore` with `*`
+  in it), so snapshots stay on your machine. With `commit_snapshots = true` in `[tool.evalkit]`
+  evalkit removes that file so you can commit the folder; teammates also need the files it
+  points to: `git push origin 'refs/evalkit/*'`, and on their side
+  `git fetch origin 'refs/evalkit/*:refs/evalkit/*'`. The scan prints this, and warns if your
+  own `.gitignore` still ignores the folder.
 - The run's `manifest.json` has `snapshot_id`.
 - `scan` and `run` print the agent's components, read from the files without running them, and
   a new snapshot saves them as `components`: each graph node with the state fields it reads and
