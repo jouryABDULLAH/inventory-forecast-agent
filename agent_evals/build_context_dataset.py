@@ -7,7 +7,7 @@ earlier turns, taken from a real agent run. Each earlier turn is run in the cont
 and graded with tools_called, route_followed, state_matches and answer_correct; it is retried up
 to three times until all pass. When a turn never passes, that conversation's later turns get no
 case and are reported. A conversation's last turn is never run: no case needs its context.
-Writes agent_evals/datasets/multi_turn_context_dataset.json after each conversation; a rerun
+Writes agent_evals/datasets/multi_turn_context.json after each conversation; a rerun
 keeps the conversations already in it and builds the rest.
 """
 
@@ -34,9 +34,9 @@ def passed(input: dict, output: dict, expected: dict) -> bool:
 
 
 def main():
-    conversations = json.loads((DATASETS / "multi_turn_regression_dataset.json")
+    conversations = json.loads((DATASETS / "multi_turn_regression.json")
                                .read_text(encoding="utf-8"))["cases"]
-    path = DATASETS / "multi_turn_context_dataset.json"
+    path = DATASETS / "multi_turn_context.json"
     cases = json.loads(path.read_text(encoding="utf-8"))["cases"] if path.exists() else []
     built = {case["conversation"] for case in cases}
     for index, conversation in enumerate(c for c in conversations if c["id"] not in built):

@@ -217,7 +217,10 @@ def report(folder: Path):
     if stale:
         print(f"  not counted (graders no longer in the suite): {', '.join(stale)}")
     from evalkit.analyze import analyze
-    print(f"error report: {analyze(folder)}")
+    try:
+        print(f"error report: {analyze(folder)}")
+    except ValueError as error:
+        sys.exit(f"error analysis did not run: {error}")
 
 
 if __name__ == "__main__":

@@ -4,8 +4,8 @@
 
 correctness and hallucination are Phoenix's classic LLM judges (QA_PROMPT_TEMPLATE and
 HALLUCINATION_PROMPT_TEMPLATE, run with llm_classify), which read a plain-text label, so they
-work with any chat model. The judge is [tool.evalkit] model, through LITELLM_BASE_URL and
-LITELLM_API_KEY. The question is input["message"] (else the whole input), the answer is
+work with any chat model. The judge is [tool.evalkit] model on Groq, with GROQ_API_KEY. The
+question is input["message"] (else the whole input), the answer is
 output["answer"] (else the whole output).
 
 - correctness: the answer is correct against expected["answer"]. 1 = correct.
@@ -31,9 +31,11 @@ from evalkit.run import config
 
 @cache
 def judge() -> OpenAIModel:
+    if not os.environ.get("GROQ_API_KEY"):
+        raise ValueError("the built-in judges run on Groq: set GROQ_API_KEY (e.g. in .env)")
     return OpenAIModel(model=config()["model"],
-                       base_url=os.environ["LITELLM_BASE_URL"].strip().rstrip("/") + "/openai/v1",
-                       api_key=os.environ["LITELLM_API_KEY"])
+                       base_url="https://api.groq.com/openai/v1",
+                       api_key=os.environ["GROQ_API_KEY"])
 
 
 def text(value, key: str) -> str:

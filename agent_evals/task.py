@@ -5,6 +5,7 @@ Each run is saved to data/runs.sqlite3 (source="eval") like a UI turn.
 """
  
 import json
+import os
 from contextlib import closing
 from functools import cache
 from uuid import uuid4
@@ -135,3 +136,28 @@ def run_analysis(input: dict, case_id: str = "case") -> dict:
     return {"answer": report.summary, "status": report.status, "question": report.question,
             "messages": result["messages"],
             "tools": [m.name for m in result["messages"] if m.type == "tool"]}
+
+
+def setup(settings):
+    """evalkit setup for every suite ([tool.evalkit] setup): the agent runs on its prompt files."""
+    if settings:
+        raise ValueError(f"no --set options in this project: {settings}")
+    os.environ["PROMPT_SOURCE"] = "file"
+    return {"prompt_source": "file"}
+
+
+def task(input, metadata):
+    return run_task(input, case_id=metadata["id"])
+
+
+def analysis_task(input, metadata):
+    return run_analysis(input, case_id=metadata["id"])
+
+
+def context_task(input, metadata):
+    output = run_in_context(input, case_id=metadata["id"])
+    return {key: value for key, value in output.items() if key not in ("messages", "state")}
+
+
+def conversation_task(input, metadata):
+    return {"turns": run_conversation(input["turns"], case_id=metadata["id"])}

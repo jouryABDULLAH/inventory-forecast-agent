@@ -12,7 +12,7 @@ earlier analysis (dry runs excluded) so counts can be compared between runs; iss
 and any still left are listed as "uncategorized".
 
 The model is [tool.evalkit] model in pyproject.toml, called through the gateway in
-LITELLM_BASE_URL and LITELLM_API_KEY.
+Groq with GROQ_API_KEY.
 """
 
 import json
@@ -176,8 +176,9 @@ def analyze(folder: Path) -> Path:
     model = project["model"]
     spec_path = load_suites(project).get(manifest["suite"], {}).get("agent_spec")
     agent_spec = Path(spec_path).read_text(encoding="utf-8") if spec_path else None
-    client = Groq(base_url=os.environ["LITELLM_BASE_URL"].strip().rstrip("/"),
-                  api_key=os.environ["LITELLM_API_KEY"])
+    if report["failures"] and not os.environ.get("GROQ_API_KEY"):
+        raise ValueError("error analysis runs on Groq: set GROQ_API_KEY (e.g. in .env)")
+    client = Groq(api_key=os.environ["GROQ_API_KEY"]) if report["failures"] else None
     by_case = defaultdict(list)
     for run in report["failures"]:
         by_case[run["example_id"]].append(run)

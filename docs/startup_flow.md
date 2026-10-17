@@ -1,6 +1,6 @@
 # evalkit: first-time setup
 
-What a first-time user does. Steps marked 🔜 are what list item 3 would remove; ✅ is already done by evalkit.
+What a first-time user does. Steps marked ✅ are done by evalkit for you.
 
 ## Step 1 – Write your cases (one JSON file per suite)
 
@@ -37,22 +37,26 @@ def answer_correct(output, expected):
     return float(expected["answer"].lower() in output["answer"].lower())   # 1 = pass
 ```
 
-For multi-turn, wrap a single-turn grader with `per_turn(answer_correct)` to grade every
-message.
+For multi-turn, write graders for one message: evalkit grades every message with them by
+itself (`per_turn`).
 
 Or start with evalkit's built-in graders, which work for any agent: `correctness` and
 `hallucination` (Phoenix's LLM judges against `expected["answer"]`) and `tools_called` (against
 `expected["tools"]`, with the task returning `output["tools"]`): `from evalkit.graders import …`.
 
-## Step 4 – Register it 🔜 *(item 3: moves to `pyproject.toml`)*
+## Step 4 – Put the files where evalkit looks ✅ *(no registering)*
 
-Today that's a `SUITES` dict in a Python module:
-
-```python
-SUITES = {"regression": {"dataset": "cases.json", "task": task, "evaluators": [answer_correct]}}
+```
+evals/
+  task.py              # task(): runs your agent on one case
+  datasets/
+    regression.json    # every file here is a suite, named after the file
 ```
 
-plus `[tool.evalkit]` in `pyproject.toml`: `suites`, `prefix`, `entry`, `snapshots`.
+That's it: `python -m evalkit run regression` runs `task()` on `regression.json` with the
+built-in graders (`correctness`, `tools_called`) and says so. To use your own graders, a different
+task for one suite, or another folder, add settings in `pyproject.toml` (see the evalkit README,
+Suites).
 
 ## Step 5 – Turn on tracing ✅ *(evalkit does it)*
 
@@ -71,4 +75,4 @@ python -m evalkit run regression
 That gives you results, failures, an error report and a versioned snapshot.
 
 So **what you must think about is only steps 1–3**: what goes in, what you expect, and how to
-judge it. Step 4 is wiring that the list removes; step 5 evalkit already does.
+judge it. Steps 4 and 5 need nothing from you.

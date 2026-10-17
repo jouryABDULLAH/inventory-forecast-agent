@@ -24,7 +24,7 @@ of an experiment that ran on it.
 
 ## Getting started
 
-What a first-time user does. Steps marked 🔜 are what list item 3 would remove; ✅ is already done by evalkit.
+What a first-time user does. Steps marked ✅ are done by evalkit for you.
 
 ### Step 1 – Write your cases (one JSON file per suite)
 
@@ -61,22 +61,25 @@ def answer_correct(output, expected):
     return float(expected["answer"].lower() in output["answer"].lower())   # 1 = pass
 ```
 
-For multi-turn, wrap a single-turn grader with `per_turn(answer_correct)` to grade every
-message.
+For multi-turn, write graders for one message: evalkit grades every message with them by
+itself (`per_turn`).
 
 Or start with evalkit's built-in graders, which work for any agent: `correctness` and
 `hallucination` (Phoenix's LLM judges against `expected["answer"]`) and `tools_called` (against
 `expected["tools"]`, with the task returning `output["tools"]`): `from evalkit.graders import …`.
 
-### Step 4 – Register it 🔜 *(item 3: moves to `pyproject.toml`)*
+### Step 4 – Put the files where evalkit looks ✅ *(no registering)*
 
-Today that's a `SUITES` dict in a Python module:
-
-```python
-SUITES = {"regression": {"dataset": "cases.json", "task": task, "evaluators": [answer_correct]}}
+```
+evals/
+  task.py              # task(): runs your agent on one case
+  datasets/
+    regression.json    # every file here is a suite, named after the file
 ```
 
-plus `[tool.evalkit]` in `pyproject.toml`: `suites`, `prefix`, `entry`, `snapshots`.
+That's it: `python -m evalkit run regression` runs `task()` on `regression.json` with the
+built-in graders (`correctness`, `tools_called`) and says so. To use your own graders, a different
+task for one suite, or another folder, add settings in `pyproject.toml` (see Suites).
 
 ### Step 5 – Turn on tracing ✅ *(evalkit does it)*
 
@@ -95,7 +98,7 @@ python -m evalkit run regression
 That gives you results, failures, an error report and a versioned snapshot.
 
 So **what you must think about is only steps 1–3**: what goes in, what you expect, and how to
-judge it. Step 4 is wiring that the list removes; step 5 evalkit already does.
+judge it. Steps 4 and 5 need nothing from you.
 
 The same steps are in `docs/startup_flow.md`.
 
@@ -103,10 +106,12 @@ The same steps are in `docs/startup_flow.md`.
 
 ```toml
 [tool.evalkit]
-suites = "agent_evals.suites"   # module that defines SUITES
+evals = "evals"                 # folder: task.py and datasets/<suite>.json (default "evals")
+graders = ["correctness", "my_evals.graders:route_followed"]   # every suite's graders (default: built-in correctness, tools_called)
+setup = "my_evals.task:setup"   # optional: (settings) -> dict for the manifest, before each run
 default = "regression"          # suite used when none is given
 prefix = "inventory"            # Phoenix dataset names: <prefix>-<suite>-<content hash>
-model = "groq/minimaxai/minimax-m2.7"  # error analysis model, via LITELLM_BASE_URL/LITELLM_API_KEY
+model = "minimaxai/minimax-m2.7"       # Groq model for error analysis and the built-in judges (GROQ_API_KEY)
 snapshots = "agent_evals/artifacts/snapshots"  # where snapshot.json files go
 commit_snapshots = false        # true: commit snapshots to share them (default: kept out of git)
 tracing = true                  # false: the project sends its own traces to Phoenix
@@ -124,34 +129,38 @@ email = "src.prompts.email_prompt:EMAILING_PROMPT"
 
 ## Suites
 
-```python
-SUITES = {
-    "regression": {
-        "dataset": "path/to/cases.json",   # required: {"cases": [...]}
-        "task": task,                      # required: (input) -> output dict; may also take metadata
-        "evaluators": [grader, ...],       # required: takes any of input, output, expected -> score
-        "examples": split,                 # optional, for cases in another format: case -> (input, expected, metadata)
-        "setup": setup,                    # optional: (settings) -> dict for the manifest
-        "timeout": 600,                    # optional: seconds per task
-        "agent_spec": "path/to/spec.md",   # optional: the agent's intended design, for error analysis
-    },
-}
+Every `<evals>/datasets/<name>.json` is the suite `<name>`, run with `task()` from
+`<evals>/task.py`. Only a suite that differs needs settings:
+
+```toml
+[tool.evalkit.suites.analysis]
+task = "my_evals.task:analysis_task"          # instead of <evals>/task.py:task
+graders = ["correctness", "my_evals.graders:route_followed"]   # instead of [tool.evalkit] graders
+conversation_graders = ["my_evals.graders:retained"]           # multi-turn: grade the whole conversation
+timeout = 3600                                # seconds per task (default 600)
 ```
 
-- An evaluator's name in Phoenix is its function name.
+- A grader is a built-in name (`correctness`, `hallucination`, `tools_called`) or
+  `"module:function"`. A grader's name in Phoenix is its function name.
+- A suite with no graders listed (none for the suite, none in `[tool.evalkit]`) runs the built-in
+  `correctness` and `tools_called`, and `run` prints that; list your own to replace them.
+- **Multi-turn is detected**: when a suite's cases have `input.turns`, every grader is wrapped
+  with `per_turn` (results `<grader>` and `<grader>_pass`). `conversation_graders` get the whole
+  conversation as it is.
+- A task takes `input` (and `metadata` if it wants the case's other keys) and returns the output
+  dict the graders read.
+- `<evals>/agent_spec.md`, if there, is the agent's intended design for error analysis.
 - Cases follow the schema in Getting started: `input` and `expected` (JSON objects) go to Phoenix
   as they are, and every other key (`id` included) is metadata. A case that breaks it stops the
-  run with its `id`. `examples` is only for cases kept in another format.
-- `setup` runs before the experiment and receives the `--set` values. Use it to apply project
-  options; what it returns is saved in `manifest.json`. Tracing is started by evalkit (see
-  `tracing`).
+  run with its `id`.
+- `setup` runs before the experiment and receives the `--set` values; what it returns is saved in
+  `manifest.json`. Tracing is started by evalkit (see `tracing`).
 
 ## Built-in graders: `evalkit.graders`
 
-```python
-from evalkit.graders import correctness, hallucination, tools_called
-SUITES = {"regression": {"dataset": "cases.json", "task": task,
-                         "evaluators": [correctness, hallucination, tools_called]}}
+```toml
+[tool.evalkit.suites.regression]
+graders = ["correctness", "hallucination", "tools_called", "my_evals.graders:route_followed"]
 ```
 
 | Grader | Checks | Needs in `expected` | 1 means |
@@ -165,14 +174,15 @@ SUITES = {"regression": {"dataset": "cases.json", "task": task,
   checked".
 - `correctness` and `hallucination` use Phoenix's classic templates (`QA_PROMPT_TEMPLATE`,
   `HALLUCINATION_PROMPT_TEMPLATE` with `llm_classify`), which read a plain-text label, so any chat
-  model works. The judge is `[tool.evalkit] model` through `LITELLM_BASE_URL` (+ `/openai/v1`)
-  and `LITELLM_API_KEY`, the same as error analysis.
+  model works. The judge is `[tool.evalkit] model` on Groq with `GROQ_API_KEY`, the same as
+  error analysis.
 - `tools_called` needs the task to return the tools it called as `output["tools"]`.
 - All three work with `per_turn` for multi-turn suites. Your own graders sit next to them.
 
 ## Multi-turn grading: `evalkit.per_turn.per_turn(grader, pass_name=None)`
 
-Wraps a single-turn grader to grade every turn of a conversation. Shapes it expects:
+evalkit applies it by itself to every grader of a multi-turn suite. It wraps a single-turn
+grader to grade every turn of a conversation. Shapes it expects:
 
 ```
 input:    {"turns": ["user message 1", "user message 2", ...]}

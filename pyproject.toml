@@ -41,12 +41,30 @@ dev = [
 ]
 
 [tool.evalkit]
-suites = "agent_evals.suites"
+evals = "agent_evals"
+setup = "agent_evals.task:setup"
+graders = ["agent_evals.graders:tools_called", "agent_evals.graders:answer_correct",
+           "agent_evals.graders:route_followed", "agent_evals.graders:state_matches"]
 default = "regression"
 prefix = "inventory"
-model = "groq/minimaxai/minimax-m2.7"
+# model = "groq/minimaxai/minimax-m2.7"
+model = "minimaxai/minimax-m2.7"
 snapshots = "agent_evals/artifacts/snapshots"
 entry = "src/graph.py"
+
+# The analysis suite calls the analysis agent alone, so there is no route to grade.
+[tool.evalkit.suites.analysis]
+task = "agent_evals.task:analysis_task"
+graders = ["agent_evals.graders:tools_called", "agent_evals.graders:answer_correct"]
+
+[tool.evalkit.suites.multi_turn_context]
+task = "agent_evals.task:context_task"
+
+[tool.evalkit.suites.multi_turn_regression]
+task = "agent_evals.task:conversation_task"
+conversation_graders = ["agent_evals.graders:knowledge_retained",
+                        "agent_evals.graders:requests_completed"]
+timeout = 3600
 
 [tool.evalkit.prompts]
 email = "src.prompts.email_prompt:EMAILING_PROMPT"

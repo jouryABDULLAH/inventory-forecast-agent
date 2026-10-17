@@ -1,21 +1,21 @@
 """Run one suite as a Phoenix experiment and save what was run and what happened.
 
-A project lists its suites in a module named by [tool.evalkit] suites in pyproject.toml:
+Suites are found by convention in the folder [tool.evalkit] evals (default "evals"): every
+<evals>/datasets/<name>.json is the suite <name>, run with task() from <evals>/task.py. A suite's
+settings in [tool.evalkit.suites.<name>] override that, and [tool.evalkit] graders and setup
+apply to every suite that doesn't set its own:
 
-    SUITES = {
-        "regression": {
-            "dataset": "path/to/cases.json",       # {"cases": [...]}
-            "task": task,                         # (input, metadata) -> output
-            "evaluators": [grader, ...],          # (input, output, expected) -> score
-            "examples": split,                    # optional: case -> (input, expected, metadata)
-            "setup": setup,                       # optional: (settings) -> metadata for the manifest
-            "timeout": 600,                       # optional, seconds per task
-        },
-    }
+    [tool.evalkit.suites.analysis]
+    task = "agent_evals.task:analysis_task"      # (input, metadata) -> output
+    graders = ["correctness", "my_evals.graders:route_followed"]   # built-in name or module:name
+    conversation_graders = ["my_evals.graders:retained"]           # multi-turn: whole conversation
+    timeout = 600                                                  # seconds per task
 
-Without "examples", a case's "input" and "expected" keys are its input and expected output and
-every other key is metadata. The run is saved to exp_results/<suite>-<name>/ as manifest.json
-and results.json. Before the experiment the agent is scanned (evalkit.scan): the manifest's
+A suite whose cases have input.turns is multi-turn: each grader is wrapped with per_turn. A suite
+with no graders listed runs the built-in correctness and tools_called. <evals>/agent_spec.md, if
+there, goes to error analysis. A case's "input" and "expected" are its input and expected output
+and every other key is metadata. The run is saved to exp_results/<suite>-<name>/ as
+manifest.json and results.json. Before the experiment the agent is scanned (evalkit.scan): the manifest's
 snapshot_id names the agent version that ran, and the snapshot lists the run.
 """
 
@@ -34,8 +34,52 @@ def config() -> dict:
     return document.get("tool", {}).get("evalkit", {})
 
 
-def load_suites(settings: dict) -> dict:
-    return importlib.import_module(settings["suites"]).SUITES
+BUILT_IN_GRADERS = ("correctness", "hallucination", "tools_called")
+DEFAULT_GRADERS = ["correctness", "tools_called"]
+
+
+def resolve(target: str):
+    """A built-in grader's name, or "module:name" for any function."""
+    if ":" not in target:
+        if target not in BUILT_IN_GRADERS:
+            raise ValueError(f"{target!r} is not a built-in grader ({', '.join(BUILT_IN_GRADERS)}); "
+                             f"write your own as \"module:function\"")
+        return getattr(importlib.import_module("evalkit.graders"), target)
+    module, _, name = target.partition(":")
+    return getattr(importlib.import_module(module), name)
+
+
+def load_suites(project: dict) -> dict:
+    """The suites found in [tool.evalkit] evals, with their settings applied (see above)."""
+    from evalkit.per_turn import per_turn
+    folder = Path(project.get("evals", "evals"))
+    module = folder.as_posix().replace("/", ".")
+    configured = project.get("suites", {})
+    suites = {}
+    for path in sorted((folder / "datasets").glob("*.json")):
+        settings = configured.get(path.stem, {})
+        cases = json.loads(path.read_text(encoding="utf-8"))["cases"]
+        multi_turn = bool(cases) and "turns" in (cases[0].get("input") or {})
+        names = settings.get("graders", project.get("graders"))
+        graders = [resolve(name) for name in names or DEFAULT_GRADERS]
+        suite = {
+            "dataset": path.as_posix(),
+            "task": resolve(settings.get("task", f"{module}.task:task")),
+            "evaluators": [per_turn(grader) if multi_turn else grader for grader in graders]
+            + [resolve(name) for name in settings.get("conversation_graders", [])],
+            "timeout": settings.get("timeout", 600),
+            "default_graders": names is None,
+        }
+        if setup := settings.get("setup", project.get("setup")):
+            suite["setup"] = resolve(setup)
+        if (folder / "agent_spec.md").exists():
+            suite["agent_spec"] = (folder / "agent_spec.md").as_posix()
+        suites[path.stem] = suite
+    unknown = set(configured) - set(suites)
+    if unknown:
+        raise ValueError(f"[tool.evalkit.suites] {sorted(unknown)}: no such file in "
+                         f"{(folder / 'datasets').as_posix()}")
+    return suites
 
 
 def default_split(case: dict) -> tuple[dict, dict, dict]:
@@ -64,8 +108,7 @@ def phoenix_dataset(client: Client, prefix: str, suite_name: str, suite: dict,
     try:
         return client.datasets.get_dataset(dataset=name)
     except ValueError:
-        split = suite.get("examples", default_split)
-        inputs, outputs, metadata = zip(*(split(case) for case in cases))
+        inputs, outputs, metadata = zip(*(default_split(case) for case in cases))
         description = f"{suite_name} cases from {path.as_posix()}"
         return client.datasets.create_dataset(
             name=name, inputs=list(inputs), outputs=list(outputs), metadata=list(metadata),
@@ -119,6 +162,10 @@ def run(suite_name: str, *, repetitions: int = 1, name: str | None = None, dry_r
     if project.get("tracing", True):
         from phoenix.otel import register
         register(auto_instrument=True, verbose=False)
+    if suite["default_graders"]:
+        print(f"suite {suite_name}: no graders listed, so the built-in "
+              f"{', '.join(DEFAULT_GRADERS)} run; list your own in "
+              f"[tool.evalkit.suites.{suite_name}] graders (or [tool.evalkit] graders) to change it")
     metadata = suite["setup"](settings) if "setup" in suite else {}
     from evalkit.scan import link, scan
     snapshot = scan()
@@ -211,7 +258,8 @@ def grade(reference: str, names: list[str] | None = None) -> Path:
         raise ValueError(f"{folder.as_posix()} is a dry run: Phoenix has no stored outputs to grade")
     suites = load_suites(config())
     if manifest["suite"] not in suites:
-        raise ValueError(f"suite {manifest['suite']!r} is not in SUITES: {', '.join(suites)}")
+        raise ValueError(f"suite {manifest['suite']!r} has no dataset file anymore; suites: "
+                         f"{', '.join(suites)}")
     evaluators = suites[manifest["suite"]]["evaluators"]
     if names:
         unknown = set(names) - {evaluator.__name__ for evaluator in evaluators}
