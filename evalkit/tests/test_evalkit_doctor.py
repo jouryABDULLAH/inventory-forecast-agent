@@ -86,6 +86,19 @@ def test_checks_return_data_and_doctor_counts_every_failure(fresh, monkeypatch, 
     assert "❌ GROQ_API_KEY isn't set" in out and "✅ Phoenix started (test)" in out
 
 
+def test_doctor_flags_the_phoenix_server_installed_next_to_evalkit(fresh, monkeypatch):
+    monkeypatch.setenv("PHOENIX_COLLECTOR_ENDPOINT", "http://127.0.0.1:1")
+    real = doctor.importlib.util.find_spec
+    installed = set()
+    monkeypatch.setattr(doctor.importlib.util, "find_spec",
+                        lambda name: object() if name in installed else real(name))
+    assert "phoenix-server" not in {name for name, _, _ in doctor.checks()}
+    installed.add("phoenix.server")
+    found = {name: (ok, text) for name, ok, text in doctor.checks()}
+    assert found["phoenix-server"][0] is False
+    assert "uv tool install arize-phoenix" in found["phoenix-server"][1]
+
+
 def test_tracing_needs_the_instrumentor_of_each_framework_the_agent_calls(fresh, monkeypatch):
     Path("agent.py").write_text("from langgraph.graph import StateGraph\n"
                                 "from openai import OpenAI\nfrom groq import BadRequestError\n",

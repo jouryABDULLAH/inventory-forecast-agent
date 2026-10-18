@@ -103,7 +103,8 @@ def start_phoenix(url: str, interactive: bool, ask: bool = True) -> str:
     command = shutil.which("phoenix")
     if not command:
         return ("❌ Phoenix isn't running and the phoenix command isn't installed (or not on "
-                "PATH): pip install arize-phoenix, then phoenix serve (or run its Docker image)")
+                "PATH): uv tool install arize-phoenix (its own environment, not evalkit's), then "
+                "phoenix serve (or run its Docker image)")
     try:
         start = not ask or interactive and input(
             f"Phoenix isn't running at {url}; start it now (phoenix serve)? [Y/n] "
@@ -198,6 +199,12 @@ def checks() -> list[tuple[str, bool, str]]:
     else:
         found.append(("phoenix", False, f"Phoenix isn't reachable at {url}: check "
                                         f"PHOENIX_COLLECTOR_ENDPOINT and PHOENIX_API_KEY in .env"))
+    if importlib.util.find_spec("phoenix.server"):
+        # Any phoenix.* import runs the server package's __init__, which loads the whole server.
+        found.append(("phoenix-server", False, "the Phoenix server (arize-phoenix) is installed "
+                      "here too, so every evalkit command loads it (slow, ~350 MB more): "
+                      "pip uninstall arize-phoenix, and run Phoenix from its own environment "
+                      "(uv tool install arize-phoenix)"))
 
     entry = project.get("entry")
     found.append(("entry", True, f"entry {entry}") if entry and Path(entry).is_file()

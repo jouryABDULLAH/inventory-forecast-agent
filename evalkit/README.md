@@ -66,6 +66,10 @@ This repo installs it editable (`[tool.uv.sources]` in the root `pyproject.toml`
 agent also needs the OpenInference instrumentor of its framework, e.g.
 `openinference-instrumentation-langchain`; `doctor` names the ones missing.
 
+Run a local Phoenix server from its own environment (`uv tool install arize-phoenix`, then
+`phoenix serve`), not from the agent's: installed next to evalkit, every evalkit command loads the
+whole server (slow and about 350 MB more), and `doctor` flags it.
+
 ## Getting started
 
 ```
