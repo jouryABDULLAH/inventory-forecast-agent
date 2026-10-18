@@ -172,6 +172,13 @@ def test_every_screen_renders(client):
         assert client.get(url).status_code == 200, url
 
 
+def test_the_sidebar_shows_the_entry_and_links_the_projects_phoenix(client, monkeypatch):
+    monkeypatch.setenv("PHOENIX_COLLECTOR_ENDPOINT", "https://phoenix.example.com/")
+    page = client.get("/versions").text
+    assert '<span class="entry mono">agent.py</span>' in page
+    assert 'href="https://phoenix.example.com" target="_blank"' in page
+
+
 def test_runs_show_cases_passed_and_attempts(client):
     page = client.get("/").text
     assert "1/3" in page and "3/6" in page

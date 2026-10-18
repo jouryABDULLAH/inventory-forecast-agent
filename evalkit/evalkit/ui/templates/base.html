@@ -21,6 +21,11 @@
     </a>
     <a class="nav {% if section == 'versions' %}on{% endif %}" href="/versions">Versions</a>
     <div class="grow"></div>
+    <div class="side-foot">
+      <span class="label">Entry</span>
+      <span class="entry mono">{{ entry or "not set" }}</span>
+      <a class="phoenix" href="{{ phoenix }}" target="_blank" rel="noopener">Open Phoenix ↗</a>
+    </div>
     <button class="theme" type="button" onclick="toggleTheme()">◐ Light / dark</button>
   </nav>
   <main>

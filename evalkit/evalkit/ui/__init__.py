@@ -28,10 +28,13 @@ async def form(request: Request) -> dict[str, list[str]]:
 
 
 def page(request: Request, template: str, section: str, **context):
-    """A full screen: the sidebar's review count and the running job come with every page."""
+    """A full screen: the sidebar's review count, entry and Phoenix link, and the running job
+    come with every page."""
+    from evalkit.doctor import phoenix_url
+    from evalkit.run import config
     return templates.TemplateResponse(request, template, {
         "section": section, "review_count": data.review_count(), "job": jobs.state(),
-        **context})
+        "entry": config().get("entry"), "phoenix": phoenix_url(), **context})
 
 
 def partial(request: Request, template: str, **context):
