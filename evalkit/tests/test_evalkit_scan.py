@@ -5,7 +5,7 @@ import textwrap
 from pathlib import Path
 
 import pytest
-from evalkit.scan import (agent, prompt_texts, renames, snapshots_in_git, splice, tool_name,
+from evalkit.scan import (agent, components, prompt_texts, renames, snapshots_in_git, splice, tool_name,
                           unstable)
 
 
@@ -97,6 +97,50 @@ def test_kinds_come_from_content(project):
     assert kinds["schemas"] == ["app/schemas.py"]
     assert kinds["prompts"] == ["app/builder.py", "app/prompts.py"]
     assert kinds["other"] == ["app/__init__.py", "app/common.py"]
+
+
+def test_node_functions_from_the_graphs_file_and_imported_project_files(project):
+    write({
+        "flow/__init__.py": "",
+        "flow/graph.py": """
+            import flow.extra
+            from langgraph.graph import StateGraph
+            from flow import nodes
+            from flow.nodes import answer as reply
+
+            def local(state):
+                return {"seen": state["question"]}
+
+            builder = StateGraph(dict)
+            builder.add_node("local", local)
+            builder.add_node("route", nodes.route)
+            builder.add_node("reply", reply)
+            builder.add_node("extra", flow.extra.check)
+            builder.add_node("missing", nodes.nowhere)
+            """,
+        "flow/nodes.py": """
+            def _language(state):
+                return state.get("language") or "ar"
+
+            def route(state):
+                return {"route": _language(state)}
+
+            def answer(state):
+                return {"answer": state["retrieval"]}
+            """,
+        "flow/extra.py": """
+            def check(state):
+                return {"checked": state["answer"]}
+            """,
+    })
+    found = components(agent({"entry": "flow/graph.py"}), [], [Path()])
+    assert {name: (node["reads"], node["writes"]) for name, node in found["nodes"].items()} == {
+        "local": (["question"], ["seen"]),
+        "route": (["language"], ["route"]),
+        "reply": (["retrieval"], ["answer"]),
+        "extra": (["answer"], ["checked"]),
+        "missing": ([], []),
+    }
 
 
 def test_tools_from_each_frameworks_decorator():

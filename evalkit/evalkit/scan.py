@@ -39,9 +39,10 @@ and writes back the prompt's definition, and the same-file names it uses, from i
 
 components() reads the agent's structure from the files: the nodes added in files that call
 add_node with the state fields each reads and writes, the fields of the state class given to
-StateGraph, functions decorated as tools (tool_name), and pydantic BaseModel classes. A node's reads are
-state["x"] and state.get("x") in its function and in same-file functions it passes the state
-to; its writes are the keys of the dicts its own return statements return. A node that hands
+StateGraph, functions decorated as tools (tool_name), and pydantic BaseModel classes. A node's
+function is found in the graph's file, among the functions it imports from project files, or as
+an attribute of a project module it imports (nodes.router). Its reads are state["x"] and
+state.get("x") in that function and in same-file functions it passes the state to; its writes are the keys of the dicts its own return statements return. A node that hands
 the state to code in another file shows only what it touches itself.
 """
 
@@ -635,7 +636,34 @@ def state_access(function: ast.FunctionDef, functions: dict, seen: set,
     return reads, {key for key in writes if isinstance(key, str)}
 
 
-def components(found: dict, prompts: list) -> dict:
+def node_function(graph: str, value: ast.expr, trees: dict,
+                  folders: list[Path]) -> tuple[ast.FunctionDef | None, dict]:
+    """The function add_node is given and the functions of its file: defined in the graph's file,
+    imported from a project file (from x import f), or an attribute of an imported project
+    module (nodes.f, with from pkg import nodes or import pkg.nodes)."""
+    def functions(path):
+        return {node.name: node for node in ast.walk(trees[path])
+                if isinstance(node, ast.FunctionDef)} if path in trees else {}
+
+    path, name = graph, ast.unparse(value)
+    if isinstance(value, ast.Name) and value.id not in functions(graph):
+        path, name = imported_names(graph, trees[graph], folders).get(value.id, (graph, name))
+    elif isinstance(value, ast.Attribute):
+        module, path, name = ast.unparse(value.value), None, value.attr
+        for node in trees[graph].body:
+            if isinstance(node, ast.ImportFrom):
+                base = absolute(node, module_name(graph, folders), graph)
+                path = path or next((module_file(f"{base}.{alias.name}", folders)
+                                     for alias in node.names
+                                     if (alias.asname or alias.name) == module), None)
+            elif isinstance(node, ast.Import):
+                path = path or next((module_file(alias.name, folders) for alias in node.names
+                                     if (alias.asname or alias.name) == module), None)
+    found = functions(path)
+    return found.get(name), found
+
+
+def components(found: dict, prompts: list, folders: list[Path]) -> dict:
     trees = {path: tree for path, tree in found["trees"].items() if tree}
     classes = {node.name: node for tree in trees.values() for node in ast.walk(tree)
                if isinstance(node, ast.ClassDef)}
@@ -656,8 +684,6 @@ def components(found: dict, prompts: list) -> dict:
 
     nodes, state = {}, []
     for graph in found["kinds"]["nodes"]:
-        functions = {node.name: node for node in ast.walk(trees[graph])
-                     if isinstance(node, ast.FunctionDef)}
         for node in ast.walk(trees[graph]):
             if not isinstance(node, ast.Call):
                 continue
@@ -666,7 +692,7 @@ def components(found: dict, prompts: list) -> dict:
                 state = fields(ast.unparse(node.args[0]))
             elif (name == "add_node" and len(node.args) == 2
                   and isinstance(node.args[0], ast.Constant)):
-                function = functions.get(ast.unparse(node.args[1]))
+                function, functions = node_function(graph, node.args[1], trees, folders)
                 reads, writes = state_access(function, functions, set()) if function else (
                     set(), set())
                 nodes[node.args[0].value] = {"function": ast.unparse(node.args[1]),
@@ -822,7 +848,7 @@ def scan(show: bool = True, detect: bool = False) -> str:
     path = snapshot_path(identifier)
     new = not path.exists()
     ordered = snapshots()
-    parts = components(found, sorted(texts))
+    parts = components(found, sorted(texts), roots(project))
     if new:
         import httpx
         try:
