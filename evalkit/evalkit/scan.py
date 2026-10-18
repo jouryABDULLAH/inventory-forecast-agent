@@ -1069,7 +1069,7 @@ def pull(names: list[str] | None = None,
             raise ValueError(
                 f"{name} is not in the code now; it was last in snapshot {last['id']}"
                 + (f" ({file})" if file else "") + ". To bring it back, run "
-                f"`python -m evalkit restore {last['id']}` for the whole snapshot"
+                f"`evalkit restore {last['id']}` for the whole snapshot"
                 + (f", or `git restore --source=refs/evalkit/{last['id']} -- {file}` for that "
                    f"file only" if file else "")
                 + "; then add its import or call back where the agent uses it.")

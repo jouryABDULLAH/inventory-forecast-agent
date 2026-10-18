@@ -393,9 +393,9 @@ def ensure_entry(project: dict, interactive: bool, accept: int | None = None,
                              + ('\nroots = ["src"]' if found["roots_needed"] else "") + (
                                  f"\nexclude = {json.dumps([item['pattern'] for item in excludes])}"
                                  if excludes else "")
-                             + "\n(or run python -m evalkit detect)")
+                             + "\n(or run evalkit detect)")
         print(f"no terminal to ask: keeping entry = {project['entry']} "
-              f"(python -m evalkit detect to choose)")
+              f"(evalkit detect to choose)")
         apply(project, found, None, [], "kept current (no terminal)")
     elif choice.isdigit() and 1 <= int(choice) <= len(options):
         add = [item["pattern"] for item in excludes]

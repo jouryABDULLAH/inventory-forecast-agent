@@ -89,7 +89,7 @@ def require_phoenix():
     """Stop with a clear message when Phoenix isn't reachable (run calls this first)."""
     url = phoenix_url()
     if not phoenix_up(url):
-        raise ValueError(f"Phoenix isn't reachable at {url}; start it (python -m evalkit doctor "
+        raise ValueError(f"Phoenix isn't reachable at {url}; start it (evalkit doctor "
                          f"checks the setup and can start it)")
 
 
@@ -208,9 +208,12 @@ def checks() -> list[tuple[str, bool, str]]:
 
     entry = project.get("entry")
     found.append(("entry", True, f"entry {entry}") if entry and Path(entry).is_file()
-                 else ("entry", False, "no entry file: run python -m evalkit detect"))
-    if entry and Path(entry).is_file() and project.get("tracing", True):
-        found.append(tracing(project))
+                 else ("entry", False, "no entry file: run evalkit detect"))
+    if project.get("tracing", True):
+        # The packages needed come from the agent's imports, which are read from the entry.
+        found.append(tracing(project) if entry and Path(entry).is_file()
+                     else ("tracing", False, "tracing not checked: set the entry first "
+                                             "(evalkit detect)"))
 
     evals = project.get("evals", "evals")
     module = f"{Path(evals).as_posix().replace('/', '.')}.task"
@@ -228,7 +231,7 @@ def checks() -> list[tuple[str, bool, str]]:
         errors = sum(len(result["errors"]) for result in results.values())
         found.append(("datasets", True, f"{len(results)} dataset(s) pass check") if not errors
                      else ("datasets", False, f"{errors} problem(s) in the datasets: run "
-                                              f"python -m evalkit check"))
+                                              f"evalkit check"))
     except ValueError as error:
         found.append(("datasets", False, f"datasets: {error}"))
     return found

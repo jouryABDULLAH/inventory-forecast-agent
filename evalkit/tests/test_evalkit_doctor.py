@@ -99,6 +99,14 @@ def test_doctor_flags_the_phoenix_server_installed_next_to_evalkit(fresh, monkey
     assert "uv tool install arize-phoenix" in found["phoenix-server"][1]
 
 
+def test_tracing_says_it_was_not_checked_until_the_entry_is_set(fresh, monkeypatch):
+    monkeypatch.setenv("PHOENIX_COLLECTOR_ENDPOINT", "http://127.0.0.1:1")
+    found = {name: (ok, text) for name, ok, text in doctor.checks()}
+    assert found["tracing"] == (False, "tracing not checked: set the entry first (evalkit detect)")
+    Path("pyproject.toml").write_text('[tool.evalkit]\ntracing = false\n', encoding="utf-8")
+    assert "tracing" not in {name for name, _, _ in doctor.checks()}
+
+
 def test_tracing_needs_the_instrumentor_of_each_framework_the_agent_calls(fresh, monkeypatch):
     Path("agent.py").write_text("from langgraph.graph import StateGraph\n"
                                 "from openai import OpenAI\nfrom groq import BadRequestError\n",

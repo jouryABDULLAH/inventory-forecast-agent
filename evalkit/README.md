@@ -20,6 +20,9 @@ python -m evalkit promote <snapshot> [--prompt NAME ...] [--tag TAG]
 python -m evalkit pull [NAME ...] [--tag TAG]
 ```
 
+Each command can also be run as `evalkit ...` (e.g. `evalkit run`), the command the package
+installs; both run the same evalkit from the current environment.
+
 A `<snapshot>` is a snapshot ID, `latest`, `latest~N` (N snapshots before the newest) or the ID
 of an experiment that ran on it.
 

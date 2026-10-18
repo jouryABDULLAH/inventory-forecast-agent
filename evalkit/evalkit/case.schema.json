@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "evalkit cases",
-  "description": "One suite's cases: id, input and expected (JSON objects); any other key is metadata. A multi-turn case has input.turns (messages) and expected.turns (one expectation per message). python -m evalkit check validates the same rules and more.",
+  "description": "One suite's cases: id, input and expected (JSON objects); any other key is metadata. A multi-turn case has input.turns (messages) and expected.turns (one expectation per message). evalkit check validates the same rules and more.",
   "type": "object",
   "required": ["cases"],
   "properties": {

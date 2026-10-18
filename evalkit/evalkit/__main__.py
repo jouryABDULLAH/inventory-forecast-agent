@@ -1,24 +1,24 @@
 """evalkit commands:
 
-    python -m evalkit init
-    python -m evalkit doctor
-    python -m evalkit ui [--port 8765]
-    python -m evalkit run [suite] [--reps N] [--name NAME] [--dry-run N] [--cases ID,...]
-                          [--graders NAME,...] [--set KEY=VALUE ...]
-    python -m evalkit fetch <experiment-id>
-    python -m evalkit grade <experiment-id or run folder> [--graders NAME,...]
-    python -m evalkit check [suite ...]
-    python -m evalkit add-case [trace-id ...] --suite SUITE [--session ID] [--failures FOLDER]
-                               [--cases ID,...]
-    python -m evalkit failures <run folder>
-    python -m evalkit analyze <run folder>
-    python -m evalkit scan [--no-detect]
-    python -m evalkit detect [--accept 1|2]
-    python -m evalkit history [--limit N]
-    python -m evalkit diff <snapshot> [<snapshot>] [--files]
-    python -m evalkit restore <snapshot> [--prompts]
-    python -m evalkit promote <snapshot> [--prompt NAME ...] [--tag TAG]
-    python -m evalkit pull [NAME ...] [--tag TAG]
+    evalkit init
+    evalkit doctor
+    evalkit ui [--port 8765]
+    evalkit run [suite] [--reps N] [--name NAME] [--dry-run N] [--cases ID,...]
+          [--graders NAME,...] [--set KEY=VALUE ...]
+    evalkit fetch <experiment-id>
+    evalkit grade <experiment-id or run folder> [--graders NAME,...]
+    evalkit check [suite ...]
+    evalkit add-case [trace-id ...] --suite SUITE [--session ID] [--failures FOLDER]
+               [--cases ID,...]
+    evalkit failures <run folder>
+    evalkit analyze <run folder>
+    evalkit scan [--no-detect]
+    evalkit detect [--accept 1|2]
+    evalkit history [--limit N]
+    evalkit diff <snapshot> [<snapshot>] [--files]
+    evalkit restore <snapshot> [--prompts]
+    evalkit promote <snapshot> [--prompt NAME ...] [--tag TAG]
+    evalkit pull [NAME ...] [--tag TAG]
 
 A <snapshot> is a snapshot ID, "latest", "latest~N" (N before the newest) or an experiment ID.
 
@@ -50,7 +50,7 @@ from dotenv import find_dotenv, load_dotenv
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(prog="python -m evalkit", description=__doc__,
+    parser = argparse.ArgumentParser(prog="evalkit", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
     run_parser = commands.add_parser("run", help="Run a suite and save its results")

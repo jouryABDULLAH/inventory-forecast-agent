@@ -191,7 +191,7 @@ def run(suite_name: str, *, repetitions: int = 1, name: str | None = None, dry_r
     from evalkit.check import check, describe
     report = check(project, [suite_name])
     if report[suite_name]["errors"]:
-        raise ValueError(f"fix the cases first (python -m evalkit check {suite_name}):\n"
+        raise ValueError(f"fix the cases first (evalkit check {suite_name}):\n"
                          + describe(report))
     for warning in report[suite_name]["warnings"]:
         print(f"warning: {warning}")
