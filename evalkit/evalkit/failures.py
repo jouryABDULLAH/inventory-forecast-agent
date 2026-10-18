@@ -104,16 +104,27 @@ def metrics(rows: list[dict], failed_per_case: Counter) -> dict:
     }
 
 
+def grader_names(suite: dict | None) -> frozenset | None:
+    """The score names the suite's current graders write (None when the suite is gone)."""
+    if not suite:
+        return None
+    return frozenset(name for evaluator in suite["evaluators"]
+                     for name in getattr(evaluator, "names", [evaluator.__name__]))
+
+
+def graded_rows(rows: list[dict], names: frozenset | None) -> list[dict]:
+    """The rows with only these graders' scores (all of them when names is None)."""
+    if names is None:
+        return rows
+    return [{**row, "evaluations": [evaluation for evaluation in row["evaluations"]
+                                    if evaluation["name"] in names]} for row in rows]
+
+
 def failures(folder: Path) -> Path:
     manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
     rows = json.loads((folder / "results.json").read_text(encoding="utf-8"))
-    suite = load_suites(config()).get(manifest["suite"])
     stored = {evaluation["name"] for row in rows for evaluation in row["evaluations"]}
-    if suite:
-        current = {name for evaluator in suite["evaluators"]
-                   for name in getattr(evaluator, "names", [evaluator.__name__])}
-        rows = [{**row, "evaluations": [evaluation for evaluation in row["evaluations"]
-                                        if evaluation["name"] in current]} for row in rows]
+    rows = graded_rows(rows, grader_names(load_suites(config()).get(manifest["suite"])))
     not_in_suite = sorted(stored - {evaluation["name"] for row in rows
                                     for evaluation in row["evaluations"]})
     failing = [{**row, "reasons": found} for row in rows if (found := reasons(row))]

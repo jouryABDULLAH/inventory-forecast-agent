@@ -34,6 +34,7 @@ def config() -> dict:
     document = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))
     settings = document.get("tool", {}).get("evalkit", {})
     settings.setdefault("prefix", document.get("project", {}).get("name") or Path.cwd().name)
+    settings.setdefault("snapshots", ".evalkit")
     return settings
 
 

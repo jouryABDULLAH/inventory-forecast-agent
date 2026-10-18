@@ -2,6 +2,7 @@
 case files, snapshots and promotions. Nothing here writes."""
 
 import json
+from collections import Counter
 from functools import cache
 from pathlib import Path
 
@@ -19,24 +20,29 @@ def case_id(row: dict) -> str:
 
 
 def score(folder: Path) -> dict | None:
-    """Cases passed (every repetition passed) and attempts passed, with their totals."""
-    path = folder / "failures.json"
-    return scored(path, path.stat().st_mtime_ns if path.exists() else 0)
+    """Cases passed (every repetition passed) and attempts passed, with their totals, from
+    results.json (failures.json holds the spans too, which can be too big to read for a list)."""
+    from evalkit.failures import grader_names
+    path = folder / "results.json"
+    manifest = load(folder / "manifest.json", {})
+    names = grader_names(load_suites(config()).get(manifest.get("suite")))
+    return scored(path, path.stat().st_mtime_ns if path.exists() else 0, names)
 
 
 @cache
-def scored(path: Path, modified: int) -> dict | None:
-    """score() of a failures.json as it was at that modification time (the file holds the
-    spans, so it is read again only when it changes)."""
-    report = load(path) or {}
-    metrics, summary = report.get("metrics"), report.get("summary", {})
-    if not metrics or metrics.get("case_pass_rate") is None:
+def scored(path: Path, modified: int, names: frozenset | None) -> dict | None:
+    """score() of a results.json as it was at that modification time, counting only these
+    graders' scores (as failures does)."""
+    from evalkit.failures import graded_rows, metrics, reasons
+    rows = graded_rows(load(path) or [], names)
+    failed = Counter(row["example_id"] for row in rows if reasons(row))
+    found = metrics(rows, failed)
+    if found["case_pass_rate"] is None:
         return None
-    return {"cases": metrics["cases_passed"],
-            "cases_total": metrics["cases_passed"] + summary["failed_cases"],
-            "case_rate": metrics["case_pass_rate"], "attempts": metrics["runs_passed"],
-            "attempts_total": summary["runs"], "attempt_rate": metrics["run_pass_rate"],
-            "graders": metrics["evaluators"]}
+    return {"cases": found["cases_passed"], "cases_total": found["cases_passed"] + len(failed),
+            "case_rate": found["case_pass_rate"], "attempts": found["runs_passed"],
+            "attempts_total": len(rows), "attempt_rate": found["run_pass_rate"],
+            "graders": found["evaluators"]}
 
 
 def runs() -> list[dict]:

@@ -115,6 +115,10 @@ def main(argv=None):
     sys.stdout.reconfigure(encoding="utf-8")
     sys.stderr.reconfigure(encoding="utf-8")
     load_dotenv(find_dotenv(usecwd=True))
+    # The project's modules (evals/task.py, its graders) import from the current folder, as
+    # with python -m; the installed evalkit command doesn't add it by itself.
+    if str(Path.cwd()) not in sys.path:
+        sys.path.insert(0, str(Path.cwd()))
 
     if args.command == "fetch":
         from evalkit.run import fetch

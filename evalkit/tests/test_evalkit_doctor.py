@@ -1,4 +1,6 @@
+import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -22,6 +24,22 @@ def test_prefix_defaults_to_the_project_name_then_the_folder(fresh):
     assert config()["prefix"] == "weather-bot"
     Path("pyproject.toml").write_text('[tool.evalkit]\nevals = "evals"\n', encoding="utf-8")
     assert config()["prefix"] == Path.cwd().name
+
+
+def test_snapshots_default_to_dot_evalkit(fresh):
+    assert config()["snapshots"] == ".evalkit"
+
+
+def test_the_installed_command_imports_the_project_task(fresh):
+    Path("evals/datasets").mkdir(parents=True)
+    Path("evals/task.py").write_text("def task(input):\n    return {}\n", encoding="utf-8")
+    Path("evals/datasets/smoke.json").write_text(
+        '{"cases": [{"id": "a", "input": {"message": "hi"}, "expected": {"answer": "x"}}]}',
+        encoding="utf-8")
+    command = shutil.which("evalkit", path=str(Path(sys.executable).parent))
+    result = subprocess.run([command, "check"], capture_output=True, text=True, encoding="utf-8")
+    assert result.returncode == 0, result.stderr
+    assert "smoke: 1 case, ok" in result.stdout
 
 
 def test_init_creates_the_missing_files_and_settings(fresh):
