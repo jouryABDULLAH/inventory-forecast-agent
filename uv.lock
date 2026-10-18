@@ -27,6 +27,7 @@ dependencies = [
     { name = "httpx" },
     { name = "jinja2" },
     { name = "markdown-it-py" },
+    { name = "openai" },
     { name = "pandas" },
     { name = "python-dotenv" },
     { name = "tomlkit" },
@@ -36,13 +37,14 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "arize-phoenix-client", specifier = ">=3.5,<4" },
-    { name = "arize-phoenix-evals", specifier = ">=2,<3" },
+    { name = "arize-phoenix-evals", specifier = ">=3.7,<4" },
     { name = "arize-phoenix-otel", specifier = ">=0.10,<1" },
     { name = "fastapi", specifier = ">=0.115,<1" },
     { name = "groq", specifier = ">=0.30,<1" },
     { name = "httpx", specifier = ">=0.27,<1" },
     { name = "jinja2", specifier = ">=3.1,<4" },
     { name = "markdown-it-py", specifier = ">=3,<5" },
+    { name = "openai", specifier = ">=2,<3" },
     { name = "pandas", specifier = ">=2.2,<4" },
     { name = "python-dotenv", specifier = ">=1.0,<2" },
     { name = "tomlkit", specifier = ">=0.13,<1" },
@@ -103,7 +105,7 @@ wheels = [
 
 [[package]]
 name = "arize-phoenix-evals"
-version = "2.13.0"
+version = "3.9.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "jsonpath-ng" },
@@ -116,9 +118,9 @@ dependencies = [
     { name = "tqdm" },
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/0d/1b/ad1a3906ab333ce5bf373639e51069ec3b47be7ad0f60528d522eabff7b7/arize_phoenix_evals-2.13.0.tar.gz", hash = "sha256:b0a87ab66aabd6e7bb0982f52476cd4487996ab9e17524b205bdb4e3881d3b16", size = 125204, upload-time = "2026-04-01T01:28:15.753Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/fc/56/dd0762bdc9c5b04dc281740fef6f30c3682106a35544dda3e707285d2450/arize_phoenix_evals-3.9.2.tar.gz", hash = "sha256:c9310f82ace418dd239701aa188230014184462d86d82dc59ebbfd6f0caed321", size = 111197, upload-time = "2026-10-09T15:29:37.269Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/cd/5f/439696a5ee5b4ba40ddb77808b3eb919694631008114487ec696c9808e64/arize_phoenix_evals-2.13.0-py3-none-any.whl", hash = "sha256:db2aa81edc1d0226c3517ea55ed7fcb700c25865feb68e4c5536a9d259f5fbb2", size = 183712, upload-time = "2026-04-01T01:28:14.261Z" },
+    { url = "https://files.pythonhosted.org/packages/b7/a0/5b03867716aec0ee3b1e7def1dbc1361b7b01f38de3317373bbc8d234f23/arize_phoenix_evals-3.9.2-py3-none-any.whl", hash = "sha256:6f8528ce81b3ff8c337167ec130322eee2138b4eed65a46810ff18ae6a090167", size = 145576, upload-time = "2026-10-09T15:29:35.736Z" },
 ]
 
 [[package]]
@@ -944,7 +946,7 @@ dev = [
 requires-dist = [
     { name = "agent-evalkit", editable = "evalkit" },
     { name = "arize-phoenix-client", specifier = ">=3.5,<4" },
-    { name = "arize-phoenix-evals", specifier = ">=2,<3" },
+    { name = "arize-phoenix-evals", specifier = ">=3.7,<4" },
     { name = "arize-phoenix-otel", specifier = ">=0.10,<1" },
     { name = "fastapi", specifier = ">=0.115,<1" },
     { name = "google-api-python-client", specifier = ">=2.0,<3" },

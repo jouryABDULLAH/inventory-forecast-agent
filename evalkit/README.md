@@ -320,9 +320,10 @@ graders = ["correctness", "hallucination", "tools_called", "my_evals.graders:rou
 - The question is `input["message"]` (else the whole input as JSON), the answer
   `output["answer"]` (else the whole output). A case without the needed `expected` key is "not
   checked".
-- `correctness` and `hallucination` use Phoenix's classic templates (`QA_PROMPT_TEMPLATE`,
-  `HALLUCINATION_PROMPT_TEMPLATE` with `llm_classify`), which read a plain-text label, so any chat
-  model works. The judge is `[tool.evalkit] model` on Groq with `GROQ_API_KEY`, the same as
+- `correctness` and `hallucination` use the prompts of Phoenix's classic judges (the QA and
+  hallucination templates of arize-phoenix-evals 2.x) as arize-phoenix-evals 3.x classifiers,
+  which ask for a JSON label and explanation, so the judge model must support tool calling or
+  structured output. The judge is `[tool.evalkit] model` on Groq with `GROQ_API_KEY`, the same as
   error analysis.
 - `tools_called` needs the task to return the tools it called as `output["tools"]`.
 - All three work with `per_turn` for multi-turn suites. Your own graders sit next to them.
