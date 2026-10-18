@@ -5,7 +5,7 @@ pyproject.toml, without running anything: the entry and every project file it im
 or not. A module is a project file when it maps to a .py file from the project folder (or a
 folder in [tool.evalkit] roots) outside the Python installation and its environment, so
 libraries are skipped. Each file gets its kinds from its content: nodes (add_node), tools
-(@tool), schemas (pydantic BaseModel), prompts, or other. include and exclude (globs) add or drop
+(@tool, @function_tool, @agent.tool), schemas (pydantic BaseModel), prompts, or other. include and exclude (globs) add or drop
 files.
 
 Prompts are module-level names ending in _PROMPT (CHATTING_PROMPT is "chatting"), and module-level
@@ -39,7 +39,7 @@ and writes back the prompt's definition, and the same-file names it uses, from i
 
 components() reads the agent's structure from the files: the nodes added in files that call
 add_node with the state fields each reads and writes, the fields of the state class given to
-StateGraph, functions decorated with @tool, and pydantic BaseModel classes. A node's reads are
+StateGraph, functions decorated as tools (tool_name), and pydantic BaseModel classes. A node's reads are
 state["x"] and state.get("x") in its function and in same-file functions it passes the state
 to; its writes are the keys of the dicts its own return statements return. A node that hands
 the state to code in another file shows only what it touches itself.
@@ -378,15 +378,26 @@ def find_prompts(project: dict, trees: dict) -> tuple[dict[str, dict], list[str]
     return prompts, sorted(set(unversioned))
 
 
+# @tool (LangChain, CrewAI, smolagents), @function_tool (OpenAI Agents SDK), and @agent.tool or
+# @agent.tool_plain (Pydantic AI, FastMCP's @mcp.tool).
+TOOL_DECORATORS = {"tool", "function_tool"}
+TOOL_METHODS = {"tool", "tool_plain"}
+
+
 def tool_name(function: ast.AST) -> str | None:
     if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
         return None
     for decorator in function.decorator_list:
         call = decorator if isinstance(decorator, ast.Call) else None
         target = call.func if call else decorator
-        if isinstance(target, ast.Name) and target.id == "tool":
-            named = call and call.args and isinstance(call.args[0], ast.Constant)
-            return call.args[0].value if named else function.name
+        if (isinstance(target, ast.Name) and target.id in TOOL_DECORATORS
+                or isinstance(target, ast.Attribute) and target.attr in TOOL_METHODS):
+            names = [*(call.args[:1] if call else []),
+                     *(keyword.value for keyword in (call.keywords if call else [])
+                       if keyword.arg in ("name", "name_override"))]
+            named = [name.value for name in names
+                     if isinstance(name, ast.Constant) and isinstance(name.value, str)]
+            return named[0] if named else function.name
     return None
 
 

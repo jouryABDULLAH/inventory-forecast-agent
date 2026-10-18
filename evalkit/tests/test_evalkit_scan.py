@@ -1,10 +1,12 @@
+import ast
 import subprocess
 import sys
 import textwrap
 from pathlib import Path
 
 import pytest
-from evalkit.scan import agent, prompt_texts, renames, snapshots_in_git, splice, unstable
+from evalkit.scan import (agent, prompt_texts, renames, snapshots_in_git, splice, tool_name,
+                          unstable)
 
 
 def write(files: dict):
@@ -95,6 +97,27 @@ def test_kinds_come_from_content(project):
     assert kinds["schemas"] == ["app/schemas.py"]
     assert kinds["prompts"] == ["app/builder.py", "app/prompts.py"]
     assert kinds["other"] == ["app/__init__.py", "app/common.py"]
+
+
+def test_tools_from_each_frameworks_decorator():
+    tree = ast.parse(textwrap.dedent("""
+        @tool
+        def lookup(): ...
+        @tool("search_web")
+        def search(): ...
+        @function_tool
+        async def order_status(): ...
+        @function_tool(name_override="refund")
+        def make_refund(): ...
+        @agent.tool_plain
+        def roll(): ...
+        @mcp.tool(name="weather")
+        def forecast(): ...
+        @cache
+        def helper(): ...
+        """))
+    assert [tool_name(node) for node in tree.body] == [
+        "lookup", "search_web", "order_status", "refund", "roll", "weather", None]
 
 
 def test_prompts_by_name_and_usage(project):
