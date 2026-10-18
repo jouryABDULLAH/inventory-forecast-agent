@@ -20,7 +20,8 @@ pull or grade. The first scan of a project counts as changed.
    it gets the file list, the deterministic result, the files the entry would bring in and the
    first lines of the candidate files, and returns an entry with its reason and exclude patterns
    for files that aren't the agent (only those matching a file the entry brings in, and never the
-   entry itself). Nothing git ignores, and no .env or key file, is ever sent.
+   entry itself). Nothing git ignores, and no .env or key file, is ever sent; secrets
+   detect-secrets finds in the candidates' first lines are replaced before sending.
 
 Both are shown with their reasons. 1 or 2 picks one and writes entry (and, after a yes, the
 excludes) into [tool.evalkit] with tomlkit, keeping the file's comments; n keeps the current entry.
@@ -38,6 +39,8 @@ from fnmatch import fnmatch
 from pathlib import Path
 
 import tomlkit
+from detect_secrets import SecretsCollection
+from detect_secrets.settings import default_settings
 
 from evalkit import llm
 from evalkit.scan import agent_trees, call_name, git, imported_modules, module_file, parse, roots
@@ -235,11 +238,20 @@ def brought_in(project: dict, entry: str) -> list[str]:
 
 
 def head(path: str) -> str:
+    """The file's first lines, with the secrets detect-secrets finds in them replaced."""
     try:
-        lines = Path(path).read_text(encoding="utf-8").splitlines(keepends=True)
-        return "".join(lines[:HEAD_LINES])
+        lines = Path(path).read_text(encoding="utf-8").splitlines(keepends=True)[:HEAD_LINES]
     except (OSError, UnicodeDecodeError):
         return ""
+    with default_settings():
+        found = SecretsCollection()
+        found.scan_file(path)
+    for _, hit in found:
+        number = hit.line_number - 1
+        if number < len(lines):
+            lines[number] = (lines[number].replace(hit.secret_value, "<secret removed>")
+                             if hit.secret_value else "<line with a secret removed>\n")
+    return "".join(lines)
 
 
 def llm_review(project: dict, files: list[str], found: dict) -> dict:

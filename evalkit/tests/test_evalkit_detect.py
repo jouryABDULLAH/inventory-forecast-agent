@@ -105,6 +105,17 @@ def test_secret_and_own_outputs_are_left_out(repo):
     assert secret("config/credentials.json") and not secret("app/graph.py")
 
 
+def test_secrets_in_a_candidates_first_lines_are_replaced(repo):
+    write({"app/graph.py": 'GROQ = "gsk_8fJk2LmNoPqRsTuVwXyZ0123456789abcdefABCDEFghijk"\n'
+                           'password = "hunter2hunter2"\n'
+                           'MODEL = "openai/gpt-oss-120b"\n'
+                           'key = os.environ["GROQ_API_KEY"]\n'})
+    assert detect.head("app/graph.py") == ('GROQ = "<secret removed>"\n'
+                                           'password = "<secret removed>"\n'
+                                           'MODEL = "openai/gpt-oss-120b"\n'
+                                           'key = os.environ["GROQ_API_KEY"]\n')
+
+
 def test_write_settings_keeps_comments_and_merges(repo):
     write_settings("app/graph.py", ["ui/*"], ["src"])
     write_settings("app/graph.py", ["ui/*", "db.py"], ["src"])
