@@ -19,6 +19,8 @@
         <a class="btn primary small" href="/runs/{{ job.results.replace('\\', '/').split('/')[-1] }}">Open the run</a>
         {% endif %}
         <button class="btn small" onclick="location.reload()">Refresh this page</button>
+        <button class="btn small" hx-post="/job/close" hx-target="#job" hx-swap="outerHTML"
+                aria-label="Close">✕ Close</button>
       </div>
       {% endif %}
     </div>

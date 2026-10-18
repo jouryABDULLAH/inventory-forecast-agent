@@ -284,3 +284,16 @@ def test_jobs_run_one_at_a_time_and_keep_the_output(project):
     assert state["done"] and state["code"] == 0, state["lines"]
     assert state["lines"][0] == "$ python -m evalkit check"
     assert any("regression: 4 cases" in line for line in state["lines"])
+
+
+def test_close_clears_a_finished_job_but_not_a_running_one(project, monkeypatch):
+    from evalkit.ui import app
+    client = TestClient(app.app, base_url="http://127.0.0.1:8765")
+    finished = {"title": "Run regression", "commands": [], "lines": ["results: x"], "done": True,
+                "code": 0, "results": "x", "started": "10:00:00"}
+    monkeypatch.setattr(jobs, "job", dict(finished, done=False))
+    assert "Run regression" in client.post("/job/close").text
+    monkeypatch.setattr(jobs, "job", finished)
+    assert "✕ Close" in client.get("/job").text
+    assert "Run regression" not in client.post("/job/close").text
+    assert jobs.state() is None and "Run regression" not in client.get("/job").text

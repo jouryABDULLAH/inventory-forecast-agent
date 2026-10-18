@@ -78,6 +78,14 @@ def environment() -> dict:
     return {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONPATH": path}
 
 
+def clear():
+    """Forget the finished job, so the panel stops showing it (a running job stays)."""
+    global job
+    with lock:
+        if job and job["done"]:
+            job = None
+
+
 def state() -> dict | None:
     with lock:
         return dict(job, lines=list(job["lines"])) if job else None

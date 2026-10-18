@@ -67,3 +67,9 @@ async def apply(request: Request):
 @router.get("/job", response_class=HTMLResponse)
 def job(request: Request):
     return partial(request, "partials/job.html", job=jobs.state())
+
+
+@router.post("/job/close", response_class=HTMLResponse)
+def close_job(request: Request):
+    jobs.clear()
+    return partial(request, "partials/job.html", job=jobs.state())
