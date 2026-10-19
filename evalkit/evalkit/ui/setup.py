@@ -1,4 +1,5 @@
-"""On every screen: the status bar (doctor's checks), Start Phoenix, the entry-detection banner,
+"""On every screen: the status bar (doctor's checks), Start Phoenix, Stop Phoenix (only the one
+evalkit started), the entry-detection banner,
 and the job panel."""
 
 import time
@@ -13,23 +14,33 @@ from evalkit.ui import form, jobs, partial
 router = APIRouter()
 
 CHECKS_FOR = 60  # seconds the checks are reused (the Groq one is a network call)
-checked = {"at": 0.0, "checks": []}
+checked = {"at": 0.0, "checks": [], "ours": None}
 suggestion: dict = {}
 
 
 @router.get("/status", response_class=HTMLResponse)
 def status(request: Request, again: bool = False):
     if again or time.monotonic() - checked["at"] > CHECKS_FOR:
-        checked.update(at=time.monotonic(), checks=doctor.checks())
-    return partial(request, "partials/status.html", checks=checked["checks"])
+        checked.update(at=time.monotonic(), checks=doctor.checks(), ours=doctor.started_phoenix())
+    return partial(request, "partials/status.html", checks=checked["checks"],
+                   ours=checked["ours"])
 
 
 @router.post("/status/phoenix", response_class=HTMLResponse)
 def start_phoenix(request: Request):
     line = doctor.start_phoenix(doctor.phoenix_url(), interactive=False, ask=False)
-    checked.update(at=time.monotonic(), checks=doctor.checks())
+    return phoenix_changed(request, line)
+
+
+@router.post("/status/phoenix/stop", response_class=HTMLResponse)
+def stop_phoenix(request: Request):
+    return phoenix_changed(request, doctor.stop_phoenix())
+
+
+def phoenix_changed(request: Request, line: str):
+    checked.update(at=time.monotonic(), checks=doctor.checks(), ours=doctor.started_phoenix())
     return partial(request, "partials/status.html", checks=checked["checks"],
-                   started=line.removeprefix("✅ ").removeprefix("❌ "),
+                   ours=checked["ours"], started=line.removeprefix("✅ ").removeprefix("❌ "),
                    started_ok=line.startswith("✅"))
 
 

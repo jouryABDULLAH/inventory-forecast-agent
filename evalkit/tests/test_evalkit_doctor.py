@@ -119,3 +119,17 @@ def test_tracing_needs_the_instrumentor_of_each_framework_the_agent_calls(fresh,
     assert not ok and text.endswith("pip install openinference-instrumentation-openai")
     installed.add("openinference.instrumentation.openai")
     assert doctor.tracing(project) == ("tracing", True, "tracing instrumented: langchain, openai")
+
+
+def test_stop_never_ends_a_process_evalkit_did_not_start_as_phoenix(fresh):
+    assert doctor.stop_phoenix().startswith("❌ no Phoenix started by evalkit")
+    # A recorded ID that now belongs to another program (IDs are reused) is left alone.
+    other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    try:
+        doctor.pid_file().parent.mkdir(parents=True)
+        doctor.pid_file().write_text(str(other.pid), encoding="utf-8")
+        assert doctor.started_phoenix() is None
+        assert doctor.stop_phoenix().startswith("❌")
+        assert other.poll() is None and not doctor.pid_file().exists()
+    finally:
+        other.kill()

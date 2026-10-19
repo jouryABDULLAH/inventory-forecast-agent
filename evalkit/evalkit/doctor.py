@@ -13,6 +13,12 @@ Phoenix that isn't running can be started with phoenix serve, after asking; Phoe
 PHOENIX_API_KEY); entry set; the OpenInference instrumentor installed for each LLM framework the
 agent's files import (run traces only those); <evals>/task.py importable; the datasets pass
 check. It reads .env and the environment and never writes them.
+
+    python -m evalkit phoenix start|stop
+
+start starts a local Phoenix that isn't running, without asking. evalkit records the Phoenix it
+starts (<snapshots>/phoenix.pid), and stop ends only that one: a Phoenix started another way
+(a terminal, Docker) is left running.
 """
 
 import ast
@@ -20,6 +26,7 @@ import importlib
 import importlib.util
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -120,6 +127,7 @@ def start_phoenix(url: str, interactive: bool, ask: bool = True) -> str:
     with log.open("ab") as output:
         process = subprocess.Popen([command, "serve"], stdout=output, stderr=output,
                                    stdin=subprocess.DEVNULL, **detached)
+    pid_file().write_text(str(process.pid), encoding="utf-8")
     deadline = time.monotonic() + 60
     while time.monotonic() < deadline:
         if phoenix_up(url):
@@ -128,6 +136,54 @@ def start_phoenix(url: str, interactive: bool, ask: bool = True) -> str:
             return f"❌ Phoenix exited while starting; see {log.as_posix()}"
         time.sleep(1)
     return f"❌ Phoenix was started but isn't answering yet; see {log.as_posix()}"
+
+
+def pid_file() -> Path:
+    """Where start_phoenix records the process it started, so stop_phoenix ends only that one."""
+    return Path(config().get("snapshots", ".evalkit")) / "phoenix.pid"
+
+
+def started_phoenix() -> int | None:
+    """The process ID of the Phoenix evalkit started here, if it still runs."""
+    try:
+        pid = int(pid_file().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if os.name == "nt":
+        found = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"],
+                               capture_output=True, text=True).stdout
+    else:
+        found = subprocess.run(["ps", "-p", str(pid), "-o", "command="],
+                               capture_output=True, text=True).stdout
+    # The ID may have been reused by another program since.
+    return pid if "phoenix" in found.lower() else None
+
+
+def phoenix_command(action: str) -> str:
+    """evalkit phoenix start|stop, as a line to print."""
+    if action == "stop":
+        return stop_phoenix()
+    url = phoenix_url()
+    if phoenix_up(url):
+        return f"✅ Phoenix is already running at {url}"
+    if urlparse(url).hostname not in ("localhost", "127.0.0.1", "0.0.0.0"):
+        return f"❌ Phoenix at {url} isn't local; evalkit only starts a local one"
+    return start_phoenix(url, interactive=False, ask=False)
+
+
+def stop_phoenix() -> str:
+    """Stop the Phoenix evalkit started here (with the processes it started); never another one.
+    What happened, as a line to print."""
+    pid = started_phoenix()
+    pid_file().unlink(missing_ok=True)
+    if pid is None:
+        return ("❌ no Phoenix started by evalkit is running here; a Phoenix started another way "
+                "is stopped where it was started")
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True)
+    else:
+        os.killpg(pid, signal.SIGTERM)
+    return f"✅ Phoenix stopped (process {pid})"
 
 
 def tracing(project: dict) -> tuple[str, bool, str]:

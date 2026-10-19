@@ -5,6 +5,7 @@ owns its datasets, tasks and graders; evalkit only knows Phoenix.
 
 ```
 python -m evalkit ui [--port 8765]
+python -m evalkit phoenix start|stop
 python -m evalkit run [suite] [--reps N] [--name NAME] [--dry-run N] [--cases ID,...] [--graders NAME,...] [--set KEY=VALUE ...]
 python -m evalkit fetch <experiment-id>
 python -m evalkit grade <experiment-id or run folder> [--graders NAME,...]
@@ -78,6 +79,8 @@ whole server (slow and about 350 MB more), and `doctor` flags it.
 ```
 python -m evalkit init      # creates <evals>/task.py, datasets/example.json and [tool.evalkit]; finds the entry; runs doctor
 python -m evalkit doctor    # checks git, GROQ_API_KEY and the model, Phoenix (offers to start it), entry, tracing, task.py, datasets
+python -m evalkit phoenix start   # starts a local Phoenix (runs in the background, log in <snapshots>/phoenix.log)
+python -m evalkit phoenix stop    # stops the Phoenix evalkit started; one started another way is left running
 ```
 
 `init` never overwrites: existing files and an existing `[tool.evalkit]` stay as they are. `doctor`

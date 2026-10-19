@@ -5,6 +5,7 @@ Package `agent-evalkit`, command `evalkit` (or `python -m evalkit`). Runs on Pho
 ## Setup
 - `init`: creates `evals/task.py`, `evals/datasets/example.json`, `[tool.evalkit]`; finds the entry; runs doctor
 - `doctor`: checks git, `GROQ_API_KEY`, the model, Phoenix (offers to start it), entry, tracing packages, `task.py`, datasets; flags the Phoenix server installed next to evalkit
+- `phoenix start|stop`: starts a local Phoenix in the background; stops only the one evalkit started
 - `detect`: finds the agent's entry file (deterministic, then an LLM review); suggests excludes; reruns when files are added, removed or moved
 - Settings in `pyproject.toml` `[tool.evalkit]`, all optional except `entry`
 
@@ -46,4 +47,4 @@ Package `agent-evalkit`, command `evalkit` (or `python -m evalkit`). Runs on Pho
 - Compare: two runs side by side, with their snapshots' diff
 - Cases: per suite, check's problems, Needs review (approve or discard)
 - Versions: cases passed per snapshot, diff, restore, promote, pull, scan
-- Every screen: doctor's status, Start Phoenix, entry question, live job panel
+- Every screen: doctor's status, Start/Stop Phoenix, entry question, live job panel

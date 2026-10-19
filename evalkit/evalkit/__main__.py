@@ -2,6 +2,7 @@
 
     evalkit init
     evalkit doctor
+    evalkit phoenix start|stop
     evalkit ui [--port 8765]
     evalkit run [suite] [--reps N] [--name NAME] [--dry-run N] [--cases ID,...]
           [--graders NAME,...] [--set KEY=VALUE ...]
@@ -91,6 +92,9 @@ def main(argv=None):
                              help="Skip entry detection even if the project's files changed")
     commands.add_parser("init", help="Create task.py, an example dataset and the settings")
     commands.add_parser("doctor", help="Check that evalkit can run here")
+    phoenix_parser = commands.add_parser(
+        "phoenix", help="Start a local Phoenix, or stop the one evalkit started")
+    phoenix_parser.add_argument("action", choices=["start", "stop"])
     ui_parser = commands.add_parser("ui", help="Open the web UI (127.0.0.1 only)")
     ui_parser.add_argument("--port", type=int, default=8765)
     detect_parser = commands.add_parser("detect", help="Find the entry file and excludes")
@@ -128,6 +132,11 @@ def main(argv=None):
         from evalkit.ui.app import serve
         serve(args.port)
         return
+    if args.command == "phoenix":
+        from evalkit.doctor import phoenix_command
+        line = phoenix_command(args.action)
+        print(line)
+        sys.exit(0 if line.startswith("✅") else 1)
     if args.command in ("init", "doctor"):
         from evalkit import doctor
         command = doctor.init if args.command == "init" else doctor.doctor

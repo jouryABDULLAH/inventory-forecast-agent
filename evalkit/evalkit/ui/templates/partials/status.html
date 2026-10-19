@@ -14,6 +14,11 @@
     {% for name, ok, text in checks %}
     <span class="chip {{ 'ok' if ok else 'bad' }}" title="{{ text }}">{{ text if not ok else text | truncate(48) }}</span>
     {% endfor %}
+    {% if ours %}
+    <button class="linkish" hx-post="/status/phoenix/stop" hx-target="#status" hx-swap="outerHTML"
+            data-confirm-title="Stop Phoenix?" data-confirm-ok="Stop"
+            data-confirm="Stops the Phoenix evalkit started (process {{ ours }}). Its traces, prompts and experiments stay.">Stop Phoenix</button>
+    {% endif %}
     <button class="linkish" hx-get="/status?again=true" hx-target="#status" hx-swap="outerHTML">Check again</button>
   </div>
 </div>
