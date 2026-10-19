@@ -1,6 +1,6 @@
 [project]
 name = "agent-evalkit"
-version = "0.1.1"
+version = "0.1.2"
 description = "Eval cycle for AI agents on Phoenix: run suites, find failures, version the agent, compare, promote."
 readme = "README.md"
 requires-python = ">=3.11"
