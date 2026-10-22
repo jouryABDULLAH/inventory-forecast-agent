@@ -1,0 +1,111 @@
+{
+  "cases": [
+    {
+      "id": "sales-riyadh-total",
+      "input": {
+        "message": "كم مبيعات فرع الرياض؟"
+      },
+      "expected": {
+        "answer": "In Arabic: Riyadh sales for 2026-08-23 to 2026-09-19: 2,991 transactions, 4,146 units, 92,211.35 SAR revenue (avg 148.07 units/day).",
+        "tools": [
+          [
+            "get_sales_summary",
+            "get_sales_breakdown"
+          ]
+        ],
+        "route": [
+          "analysis"
+        ],
+        "state": null
+      },
+      "source": "script",
+      "origin": "batch-1005-0131-A #2",
+      "suite": "regression",
+      "category": "sales",
+      "grader": ""
+    },
+    {
+      "id": "top5-products",
+      "input": {
+        "message": "What are the top 5 selling products overall?"
+      },
+      "expected": {
+        "answer": "By units: Full Cream Fresh Milk 1L 5,308; Bottled Water 12x600ml 4,085; Basmati Rice 5kg 1,737; Sunflower Cooking Oil 1.8L 1,467; Sukkari Dates 1kg 1,210.",
+        "tools": [
+          "get_sales_breakdown"
+        ],
+        "route": [
+          "analysis"
+        ],
+        "state": null
+      },
+      "source": "script",
+      "origin": "batch-1005-0131-B #5",
+      "suite": "regression",
+      "category": "sales",
+      "grader": ""
+    },
+    {
+      "id": "email-qassim-summary",
+      "input": {
+        "message": "Email the Qassim sales summary to jours-222@outlook.com"
+      },
+      "expected": {
+        "answer": "Qassim summary (1,415 transactions, 1,931 units, 43,543.80 SAR) and an email draft to jours-222@outlook.com with it. Nothing sent.",
+        "tools": [
+          [
+            "get_sales_summary",
+            "get_sales_breakdown"
+          ],
+          "draft_email"
+        ],
+        "route": [
+          "analysis",
+          "email"
+        ],
+        "state": {
+          "draft": {
+            "recipient_email": "jours-222@outlook.com",
+            "version": 1
+          }
+        }
+      },
+      "source": "regression",
+      "origin": "regress-planner-first-turns-after-E7-first-turn-1 #274",
+      "suite": "regression",
+      "category": "email",
+      "grader": ""
+    },
+    {
+      "id": "email-two-recipients",
+      "input": {
+        "message": "summarize the sales of the Madinah branch and send it to the following emails:\n- jours-222+a@outlook.com\n- jours-222+b@outlook.com"
+      },
+      "expected": {
+        "answer": "Madinah summary (1,887 transactions, 2,645 units, 58,140.60 SAR) and one email draft to both jours-222+a@outlook.com and jours-222+b@outlook.com (To, no Cc). Nothing sent.",
+        "tools": [
+          [
+            "get_sales_summary",
+            "get_sales_breakdown"
+          ],
+          "draft_email"
+        ],
+        "route": [
+          "analysis",
+          "email"
+        ],
+        "state": {
+          "draft": {
+            "recipient_email": "jours-222+a@outlook.com, jours-222+b@outlook.com",
+            "version": 1
+          }
+        }
+      },
+      "source": "ui",
+      "origin": "LecIaph4K3EaXXn-OHzNh1jBrx9Lguks #78",
+      "suite": "regression",
+      "category": "email",
+      "grader": ""
+    }
+  ]
+}
