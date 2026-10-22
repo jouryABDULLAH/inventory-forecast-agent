@@ -17,7 +17,7 @@ resolution-markers = [
 [[package]]
 name = "agent-evalkit"
 version = "0.1.2"
-source = { editable = "evalkit" }
+source = { git = "https://github.com/jouryABDULLAH/agent-evalkit?tag=v0.1.2#0d4c01b8ab5839a1d447b4ecacbb8d959bc9fc90" }
 dependencies = [
     { name = "arize-phoenix-client" },
     { name = "arize-phoenix-evals" },
@@ -34,27 +34,6 @@ dependencies = [
     { name = "tomlkit" },
     { name = "uvicorn" },
 ]
-
-[package.metadata]
-requires-dist = [
-    { name = "arize-phoenix-client", specifier = ">=3.5,<4" },
-    { name = "arize-phoenix-evals", specifier = ">=3.7,<4" },
-    { name = "arize-phoenix-otel", specifier = ">=0.10,<1" },
-    { name = "detect-secrets", specifier = ">=1.5,<2" },
-    { name = "fastapi", specifier = ">=0.115,<1" },
-    { name = "groq", specifier = ">=0.30,<1" },
-    { name = "httpx", specifier = ">=0.27,<1" },
-    { name = "jinja2", specifier = ">=3.1,<4" },
-    { name = "markdown-it-py", specifier = ">=3,<5" },
-    { name = "openai", specifier = ">=2,<3" },
-    { name = "pandas", specifier = ">=2.2,<4" },
-    { name = "python-dotenv", specifier = ">=1.0,<2" },
-    { name = "tomlkit", specifier = ">=0.13,<1" },
-    { name = "uvicorn", specifier = ">=0.34,<1" },
-]
-
-[package.metadata.requires-dev]
-dev = [{ name = "pytest", specifier = ">=8.3,<10" }]
 
 [[package]]
 name = "annotated-doc"
@@ -959,7 +938,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "agent-evalkit", editable = "evalkit" },
+    { name = "agent-evalkit", git = "https://github.com/jouryABDULLAH/agent-evalkit?tag=v0.1.2" },
     { name = "arize-phoenix-client", specifier = ">=3.5,<4" },
     { name = "arize-phoenix-evals", specifier = ">=3.7,<4" },
     { name = "arize-phoenix-otel", specifier = ">=0.10,<1" },

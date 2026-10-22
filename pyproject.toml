@@ -37,7 +37,7 @@ dependencies = [
 studio = ["langgraph-cli[inmem]>=0.4,<1"]
 
 [tool.uv.sources]
-agent-evalkit = { path = "evalkit", editable = true }
+agent-evalkit = { git = "https://github.com/jouryABDULLAH/agent-evalkit", tag = "v0.1.2" }
 
 [dependency-groups]
 dev = [
