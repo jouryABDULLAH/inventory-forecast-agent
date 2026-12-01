@@ -896,7 +896,6 @@ name = "inventory-forecast-agent"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
-    { name = "agent-evalkit" },
     { name = "arize-phoenix-client" },
     { name = "arize-phoenix-evals" },
     { name = "arize-phoenix-otel" },
@@ -935,10 +934,12 @@ dev = [
     { name = "pytest-asyncio" },
     { name = "ruff" },
 ]
+evals = [
+    { name = "agent-evalkit" },
+]
 
 [package.metadata]
 requires-dist = [
-    { name = "agent-evalkit", git = "https://github.com/jouryABDULLAH/agent-evalkit?tag=v0.1.2" },
     { name = "arize-phoenix-client", specifier = ">=3.5,<4" },
     { name = "arize-phoenix-evals", specifier = ">=3.7,<4" },
     { name = "arize-phoenix-otel", specifier = ">=0.10,<1" },
@@ -974,6 +975,7 @@ dev = [
     { name = "pytest-asyncio", specifier = ">=1.0,<2" },
     { name = "ruff", specifier = ">=0.11,<1" },
 ]
+evals = [{ name = "agent-evalkit", git = "https://github.com/jouryABDULLAH/agent-evalkit?tag=v0.1.2" }]
 
 [[package]]
 name = "jinja2"

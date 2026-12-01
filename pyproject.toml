@@ -29,7 +29,6 @@ dependencies = [
     "arize-phoenix-otel>=0.10,<1",
     "arize-phoenix-evals>=3.7,<4",
     "tomlkit>=0.13,<1",
-    "agent-evalkit",
     "jinja2>=3.1,<4",
 ]
 
@@ -45,53 +44,29 @@ dev = [
     "pytest-asyncio>=1.0,<2",
     "ruff>=0.11,<1",
 ]
+# Optional: uv sync --group evals (needs access to the agent-evalkit repo).
+evals = ["agent-evalkit"]
 
 [tool.evalkit]
-evals = "agent_evals"
-setup = "agent_evals.task:setup"
-graders = ["agent_evals.graders:tools_called", "agent_evals.graders:answer_correct",
-           "agent_evals.graders:route_followed", "agent_evals.graders:state_matches"]
-default = "regression"
-prefix = "inventory"
-# model = "groq/minimaxai/minimax-m2.7"
-model = "minimaxai/minimax-m2.7"
-snapshots = "agent_evals/artifacts/snapshots"
+evals = "evals"                  # folder with task.py and datasets/<suite>.json
+prefix = "inventory"             # Phoenix dataset and prompt names (default: [project] name, else the folder)
+model = "openai/gpt-oss-120b"    # Groq model for error analysis, entry detection and the judges
+graders = ["evals.graders:tools_called", "evals.graders:answer_correct",
+           "evals.graders:route_followed", "evals.graders:state_matches"]
+default = "regression"           # the suite run runs when none is named
+# snapshots = ".evalkit"           # where snapshots are stored
+# commit_snapshots = false         # true: commit snapshots to share them
+# tracing = true                   # false: the project sends its own traces to Phoenix
+# detect_with_llm = true           # false: entry detection without the LLM review
 entry = "src/graph.py"
-
-# The analysis suite calls the analysis agent alone, so there is no route to grade.
-[tool.evalkit.suites.analysis]
-task = "agent_evals.task:analysis_task"
-graders = ["agent_evals.graders:tools_called", "agent_evals.graders:answer_correct"]
-
-[tool.evalkit.suites.multi_turn_context]
-task = "agent_evals.task:context_task"
+exclude = ["auth.py", "scopes.py"]
 
 [tool.evalkit.suites.multi_turn_regression]
-task = "agent_evals.task:conversation_task"
-conversation_graders = ["agent_evals.graders:knowledge_retained",
-                        "agent_evals.graders:requests_completed"]
-timeout = 3600
+timeout = 1800                   # seconds per conversation (default 600)
 
-# Cases made from traces have only expected.answer (and tools when any ran).
-[tool.evalkit.suites.from_traces]
-graders = ["agent_evals.graders:answer_correct", "tools_called"]
-
-[tool.evalkit.suites.from_sessions]
-task = "agent_evals.task:conversation_task"
-graders = ["agent_evals.graders:answer_correct", "tools_called"]
-timeout = 3600
-
-# Replays stored responses: two trace cases and one exported from logs.
-[tool.evalkit.suites.replay_check]
-task = "replay"
-graders = ["agent_evals.graders:answer_correct", "tools_called"]
-
-[tool.evalkit.suites.replay_session]
-task = "replay"
-graders = ["agent_evals.graders:answer_correct", "tools_called"]
-
-[tool.evalkit.prompts]
-email = "src.prompts.email_prompt:EMAILING_PROMPT"
+# A prompt the scanner doesn't find by itself (or a better name for one), as module:ATTRIBUTE:
+# [tool.evalkit.prompts]
+# email = "src.prompts.email_prompt:EMAILING_PROMPT"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

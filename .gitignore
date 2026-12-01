@@ -34,7 +34,6 @@ demo.sqlite3*
 
 # Local snapshot tooling
 snapshots/
-scripts/
 
 # Local logs
 logs/
