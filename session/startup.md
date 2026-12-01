@@ -56,6 +56,14 @@ Records the agent's current version: its files (nodes, tools, schemas, prompts),
 fields each node reads and writes, and every prompt's text. A new version pushes each changed
 prompt to Phoenix as a new version (`<prefix>-<name>`, v1, v2, ...).
 
+A prompt the scanner doesn't find (or one you want under another name) is named in
+`pyproject.toml`, as `module:ATTRIBUTE`:
+
+```toml
+[tool.evalkit.prompts]
+email = "src.prompts.email_prompt:EMAILING_PROMPT"
+```
+
 ```
 evalkit phoenix start      # a local Phoenix in the background; evalkit phoenix stop ends it
 evalkit ui                 # http://127.0.0.1:8765: runs, compare, cases, versions
@@ -144,3 +152,10 @@ evalkit history                   # versions, their runs and promotions
 `add-case <trace-id> --suite regression` turns a Phoenix trace into a case (marked
 "needs review" until its expected is corrected); `grade <experiment>` re-grades stored outputs
 without running the agent.
+
+## 8. Prompt 'promotion'
+
+- evalkit promote latest --prompt route: only that prompt.
+- evalkit promote <experiment-id>: the snapshot a specific experiment ran on, so you promote exactly what passed.
+- evalkit promote latest --tag staging: another tag.
+- evalkit history: shows which versions are production now and the promotion log.

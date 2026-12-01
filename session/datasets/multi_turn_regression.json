@@ -1,0 +1,189 @@
+{
+  "cases": [
+    {
+      "id": "conv-riyadh-jeddah-followups",
+      "input": {
+        "turns": [
+          "السلام عليكم",
+          "كم مبيعات فرع الرياض؟",
+          "وجدة؟",
+          "قارن بينهم"
+        ]
+      },
+      "expected": {
+        "turns": [
+          {
+            "answer": "Returns the greeting in Arabic and offers help. No analysis or email runs.",
+            "tools": [],
+            "route": [],
+            "state": {
+              "draft": null
+            }
+          },
+          {
+            "answer": "In Arabic: Riyadh sales for 2026-08-23 to 2026-09-19 (2,991 transactions, 4,146 units, 92,211.35 SAR).",
+            "tools": [
+              [
+                "get_sales_summary",
+                "get_sales_breakdown"
+              ]
+            ],
+            "route": [
+              "analysis"
+            ],
+            "state": {
+              "draft": null
+            }
+          },
+          {
+            "answer": "Understands the follow-up as Jeddah sales. In Arabic: Jeddah sales for 2026-08-23 to 2026-09-19 (2,626 transactions, 3,672 units, 80,568.05 SAR).",
+            "tools": [
+              [
+                "get_sales_summary",
+                "get_sales_breakdown"
+              ]
+            ],
+            "route": [
+              "analysis"
+            ],
+            "state": {
+              "draft": null
+            }
+          },
+          {
+            "answer": "In Arabic, compares Riyadh and Jeddah from the two previous results: Riyadh is higher on transactions (2,991 vs 2,626), units (4,146 vs 3,672) and revenue (92,211.35 vs 80,568.05 SAR).",
+            "tools": [],
+            "route": [
+              "analysis"
+            ],
+            "state": {
+              "draft": null
+            }
+          }
+        ]
+      },
+      "source": "script",
+      "origin": "batch-1005-1255-A",
+      "suite": "multi_turn_regression",
+      "category": "sales",
+      "grader": "",
+      "turn_origins": [
+        "#89",
+        "#90",
+        "#91",
+        "#92"
+      ]
+    },
+    {
+      "id": "conv-draft-recipients-cc",
+      "input": {
+        "turns": [
+          "Email Jeddah sales to jours-222+a@outlook.com",
+          "add jours-222+b@outlook.com",
+          "cc jours-222+c@outlook.com",
+          "remove jours-222+a@outlook.com",
+          "move jours-222+c@outlook.com from cc to the recipients"
+        ]
+      },
+      "expected": {
+        "turns": [
+          {
+            "answer": "Jeddah sales for 2026-08-23 to 2026-09-19 (2,626 transactions, 3,672 units, 80,568.05 SAR), then an email draft to jours-222+a@outlook.com with that summary. Nothing sent. In English.",
+            "tools": [
+              [
+                "get_sales_summary",
+                "get_sales_breakdown"
+              ],
+              "draft_email"
+            ],
+            "route": [
+              "analysis",
+              "email"
+            ],
+            "state": {
+              "draft": {
+                "recipient_email": "jours-222+a@outlook.com",
+                "version": 1
+              }
+            }
+          },
+          {
+            "answer": "Confirms the draft was updated to jours-222+a@outlook.com and jours-222+b@outlook.com. Nothing sent. In English.",
+            "tools": [
+              "draft_email"
+            ],
+            "route": [
+              "email"
+            ],
+            "state": {
+              "draft": {
+                "recipient_email": "jours-222+a@outlook.com, jours-222+b@outlook.com",
+                "version": 2
+              }
+            }
+          },
+          {
+            "answer": "Confirms the draft was updated with jours-222+c@outlook.com in CC. Nothing sent. In English.",
+            "tools": [
+              "draft_email"
+            ],
+            "route": [
+              "email"
+            ],
+            "state": {
+              "draft": {
+                "recipient_email": "jours-222+a@outlook.com, jours-222+b@outlook.com",
+                "cc_email": "jours-222+c@outlook.com",
+                "version": 3
+              }
+            }
+          },
+          {
+            "answer": "Confirms the draft was updated: To is only jours-222+b@outlook.com, CC stays jours-222+c@outlook.com. Nothing sent. In English.",
+            "tools": [
+              "draft_email"
+            ],
+            "route": [
+              "email"
+            ],
+            "state": {
+              "draft": {
+                "recipient_email": "jours-222+b@outlook.com",
+                "cc_email": "jours-222+c@outlook.com",
+                "version": 4
+              }
+            }
+          },
+          {
+            "answer": "Confirms the draft was updated: To is jours-222+b@outlook.com and jours-222+c@outlook.com, no CC. Nothing sent. In English.",
+            "tools": [
+              "draft_email"
+            ],
+            "route": [
+              "email"
+            ],
+            "state": {
+              "draft": {
+                "recipient_email": "jours-222+b@outlook.com, jours-222+c@outlook.com",
+                "cc_email": "",
+                "version": 5
+              }
+            }
+          }
+        ]
+      },
+      "source": "regression",
+      "origin": "drafts-1006-0630-E2",
+      "suite": "multi_turn_regression",
+      "category": "email",
+      "grader": "",
+      "turn_origins": [
+        "#191",
+        "#192",
+        "#193",
+        "#194",
+        null
+      ]
+    }
+  ]
+}

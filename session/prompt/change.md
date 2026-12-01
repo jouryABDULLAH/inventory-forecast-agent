@@ -1,7 +1,7 @@
 # ROUTE_PROMPT change 
 
 
-Replaced:
+Replacing:
 
 ```
 analysis: sales, stock, forecasts, coverage, proposals, execution, business follow-ups.
